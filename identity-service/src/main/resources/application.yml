@@ -1,0 +1,62 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: identity-service
+  profiles:
+    default: dev
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  datasource:
+    url: ${IDENTITY_DB_URL:jdbc:postgresql://localhost:5432/ethiowork_identity}
+    username: ${IDENTITY_DB_USER:ethiowork_identity_user}
+    password: ${IDENTITY_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:}
+    issuer: ${JWT_ISSUER:ethiowork-identity-service}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:1800}
+  bootstrap:
+    admin:
+      enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
+      full-name: ${ADMIN_BOOTSTRAP_FULL_NAME:}
+      email: ${ADMIN_BOOTSTRAP_EMAIL:}
+      password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+server:
+  address: 127.0.0.1
+eureka:
+  instance:
+    hostname: localhost
+  client:
+    registry-fetch-interval-seconds: 5
+# Development only: show health details while troubleshooting (no login required on /actuator/health)
+management:
+  endpoint:
+    health:
+      show-details: always

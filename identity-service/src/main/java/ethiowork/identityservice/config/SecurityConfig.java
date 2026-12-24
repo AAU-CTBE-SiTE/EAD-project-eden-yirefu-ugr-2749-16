@@ -1,0 +1,190 @@
+package ethiowork.identityservice.config;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+
+import javax.crypto.spec.SecretKeySpec;
+
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+
+import ethiowork.identityservice.entity.UserAccount;
+import ethiowork.identityservice.repository.UserAccountRepository;
+
+@Configuration
+public class SecurityConfig {
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public SecretKeySpec jwtSecretKey(JwtProperties jwtProperties) {
+        String secret = jwtProperties.secret();
+
+        if (secret == null ||
+                secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException(
+                    "JWT_SECRET (app.jwt.secret) must be configured with at least 32 characters for HS256 signing."
+            );
+        }
+
+        return new SecretKeySpec(
+                secret.getBytes(StandardCharsets.UTF_8),
+                "HmacSHA256"
+        );
+    }
+
+    @Bean
+    public JwtEncoder jwtEncoder(SecretKeySpec jwtSecretKey) {
+        return new NimbusJwtEncoder(new ImmutableSecret<>(jwtSecretKey));
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder(SecretKeySpec jwtSecretKey) {
+        return NimbusJwtDecoder.withSecretKey(jwtSecretKey)
+                .macAlgorithm(MacAlgorithm.HS256)
+                .build();
+    }
+
+    @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter(
+            UserAccountRepository userAccountRepository
+    ) {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+
+            UUID userId;
+
+            try {
+                userId = UUID.fromString(jwt.getSubject());
+            } catch (IllegalArgumentException exception) {
+                throw new InvalidBearerTokenException(
+                        "Invalid account identifier."
+                );
+            }
+
+            UserAccount account = userAccountRepository.findById(userId)
+                    .orElseThrow(() ->
+                            new InvalidBearerTokenException(
+                                    "Account no longer exists."
+                            )
+                    );
+
+            if (!account.isActive()) {
+                throw new InvalidBearerTokenException(
+                        "Account is deactivated."
+                );
+            }
+
+            String tokenRole = jwt.getClaimAsString("role");
+
+            if (tokenRole == null ||
+                    !tokenRole.equals(account.getRole().name())) {
+                throw new InvalidBearerTokenException(
+                        "Account role has changed."
+                );
+            }
+
+            return List.of(
+                    new SimpleGrantedAuthority(
+                            "ROLE_" + account.getRole().name()
+                    )
+            );
+        });
+
+        return converter;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtAuthenticationConverter jwtAuthenticationConverter
+    ) throws Exception {
+
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
+
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authException) -> {
+                            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+                            response.setContentType(
+                                    MediaType.APPLICATION_PROBLEM_JSON_VALUE
+                            );
+                            response.getWriter().write(
+                                    "{\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Authentication is required.\"}"
+                            );
+                        })
+
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            response.setStatus(HttpStatus.FORBIDDEN.value());
+                            response.setContentType(
+                                    MediaType.APPLICATION_PROBLEM_JSON_VALUE
+                            );
+                            response.getWriter().write(
+                                    "{\"title\":\"Forbidden\",\"status\":403,\"detail\":\"Access denied.\"}"
+                            );
+                        })
+                )
+
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/auth/login"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/actuator/info"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                "/api/accounts/**"
+                        ).hasRole("ADMIN")
+
+                        .requestMatchers(
+                                "/api/auth/me"
+                        ).authenticated()
+
+                        .anyRequest().denyAll()
+                )
+
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt ->
+                                jwt.jwtAuthenticationConverter(
+                                        jwtAuthenticationConverter
+                                )
+                        )
+                );
+
+        return http.build();
+    }
+}

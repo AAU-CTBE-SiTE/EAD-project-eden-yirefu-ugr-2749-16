@@ -1,0 +1,71 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  profiles:
+    default: dev
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  http:
+    clients:
+      # Time limits for calls from the Gateway to downstream services
+      connect-timeout: 2s
+      read-timeout: 10s
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  info:
+    env:
+      enabled: true
+
+info:
+  config-message: "local default (Config Server not used)"
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            # Identity Service: routes auth and account endpoints through Eureka (Authorization header forwarded by default)
+            - id: identity-service
+              uri: lb://identity-service
+              predicates:
+                - Path=/api/auth/**,/api/accounts/**
+            # Infrastructure test route: proves Eureka discovery works
+            - id: config-health
+              uri: lb://config-server
+              predicates:
+                - Path=/internal/config-health
+              filters:
+                - SetPath=/actuator/health
+server:
+  address: 127.0.0.1
+eureka:
+  instance:
+    hostname: localhost
+  client:
+    registry-fetch-interval-seconds: 5
+# Development only: expose refresh and health details (no login yet)
+management:
+  endpoint:
+    health:
+      show-details: always
+  endpoints:
+    web:
+      exposure:
+        include: health,info,refresh

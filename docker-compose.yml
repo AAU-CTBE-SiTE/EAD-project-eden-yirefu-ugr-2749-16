@@ -1,0 +1,21 @@
+services:
+  postgres-identity:
+    image: postgres:16-alpine
+    container_name: ethiowork-postgres-identity
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${IDENTITY_DB_NAME:-ethiowork_identity}
+      POSTGRES_USER: ${IDENTITY_DB_USER:-ethiowork_identity_user}
+      POSTGRES_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in your .env file}
+    ports:
+      - "127.0.0.1:${IDENTITY_DB_PORT:-5432}:5432"
+    volumes:
+      - identity_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${IDENTITY_DB_USER:-ethiowork_identity_user} -d ${IDENTITY_DB_NAME:-ethiowork_identity}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  identity_postgres_data:
