@@ -1,0 +1,23 @@
+# Secrets: real values stay on your computer
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Java and Maven build output
+target/
+*.class
+*.log
+
+# Node and React build output
+node_modules/
+dist/
+
+# Editor and operating system files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
