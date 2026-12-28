@@ -21,3 +21,8 @@ dist/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local backup copies - do not commit
+*.backup
+*.backup-*
+backups/

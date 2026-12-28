@@ -222,4 +222,67 @@ class AuthAndAccountIntegrationTest {
                 .andExpect(jsonPath("$.errors.email").exists())
                 .andExpect(jsonPath("$.errors.password").exists());
     }
+
+    @Test
+    void statusChangeRevokesOldTokenEvenAfterAccountIsReactivated() throws Exception {
+        String adminToken = loginAndExtractToken("admin@ethiowork.test", "AdminPass123!");
+        String oldEmployeeToken = loginAndExtractToken("employee@ethiowork.test", "EmpPass123!");
+
+        String employeeId = employee.getId().toString();
+
+        mockMvc.perform(patch("/api/accounts/" + employeeId + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false));
+
+        mockMvc.perform(patch("/api/accounts/" + employeeId + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(true));
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + oldEmployeeToken))
+                .andExpect(status().isUnauthorized());
+
+        String newEmployeeToken = loginAndExtractToken(
+                "employee@ethiowork.test", "EmpPass123!"
+        );
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + newEmployeeToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("EMPLOYEE"));
+    }
+
+    @Test
+    void roleChangeRevokesOldTokenAndNewTokenUsesUpdatedRole() throws Exception {
+        String adminToken = loginAndExtractToken("admin@ethiowork.test", "AdminPass123!");
+        String oldEmployeeToken = loginAndExtractToken("employee@ethiowork.test", "EmpPass123!");
+
+        String employeeId = employee.getId().toString();
+
+        mockMvc.perform(patch("/api/accounts/" + employeeId + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"MANAGER\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("MANAGER"));
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + oldEmployeeToken))
+                .andExpect(status().isUnauthorized());
+
+        String newEmployeeToken = loginAndExtractToken(
+                "employee@ethiowork.test", "EmpPass123!"
+        );
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + newEmployeeToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("MANAGER"));
+    }
 }

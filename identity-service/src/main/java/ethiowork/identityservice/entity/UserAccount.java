@@ -49,6 +49,9 @@ public class UserAccount {
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
+    @Column(name = "token_version", nullable = false)
+    private long tokenVersion = 0L;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -121,6 +124,14 @@ public class UserAccount {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public long getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void incrementTokenVersion() {
+        this.tokenVersion = Math.incrementExact(this.tokenVersion);
     }
 
     public Instant getCreatedAt() {

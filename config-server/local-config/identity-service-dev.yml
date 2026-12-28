@@ -1,0 +1,6 @@
+﻿ethiowork:
+  local-config:
+    source: local-native
+    service: identity-service
+    environment: development
+    test-message: "Identity Service local configuration delivery is working"

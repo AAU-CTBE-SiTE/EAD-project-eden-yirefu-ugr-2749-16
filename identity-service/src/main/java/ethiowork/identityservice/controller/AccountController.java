@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import ethiowork.identityservice.dto.AccountResponse;
 import ethiowork.identityservice.dto.CreateAccountRequest;
+import ethiowork.identityservice.dto.UpdateAccountRoleRequest;
 import ethiowork.identityservice.dto.UpdateAccountStatusRequest;
 import ethiowork.identityservice.entity.Role;
 import ethiowork.identityservice.service.AccountService;
@@ -61,5 +62,13 @@ public class AccountController {
             @Valid @RequestBody UpdateAccountStatusRequest request
     ) {
         return accountService.updateAccountStatus(id, request.active());
+    }
+
+    @PatchMapping("/{id}/role")
+    public AccountResponse updateAccountRole(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateAccountRoleRequest request
+    ) {
+        return accountService.updateAccountRole(id, request.role());
     }
 }

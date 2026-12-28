@@ -81,9 +81,22 @@ class JwtServiceTest {
         assertThat(decoded.getClaimAsString("email"))
                 .isEqualTo("meron@ethiowork.test");
         assertThat(decoded.getClaimAsString("role")).isEqualTo("ADMIN");
+        assertThat(((Number) decoded.getClaim("tokenVersion")).longValue()).isZero();
         assertThat(decoded.getExpiresAt()).isAfter(decoded.getIssuedAt());
     }
 
+    @Test
+    void generatesTokenWithUpdatedTokenVersion() {
+        JwtService jwtService = createJwtService(VALID_SECRET, 1800);
+        UserAccount user = sampleUser();
+
+        user.incrementTokenVersion();
+
+        JwtService.IssuedToken issued = jwtService.generateToken(user);
+        Jwt decoded = jwtService.parseAndValidate(issued.tokenValue());
+
+        assertThat(((Number) decoded.getClaim("tokenVersion")).longValue()).isEqualTo(1L);
+    }
     @Test
     void rejectsTokenSignedWithDifferentSecret() {
         JwtService issuer = createJwtService(VALID_SECRET, 1800);

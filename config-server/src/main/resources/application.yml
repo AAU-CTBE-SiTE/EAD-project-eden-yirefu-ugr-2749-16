@@ -5,17 +5,7 @@ spring:
   application:
     name: config-server
   profiles:
-    default: dev
-  cloud:
-    config:
-      server:
-        git:
-          uri: ${CONFIG_REPO_URI:https://github.com/AAU-CTBE-SiTE/EAD-project-eden-yirefu-ugr-2749-16-config.git}
-          default-label: ${CONFIG_REPO_BRANCH:main}
-          username: ${GIT_USERNAME:}
-          password: ${GIT_TOKEN:}
-          clone-on-start: false
-          timeout: 5
+    default: dev,native
 
 eureka:
   client:
@@ -33,15 +23,33 @@ spring:
   config:
     activate:
       on-profile: dev
+
 server:
   address: 127.0.0.1
+
 eureka:
   instance:
     hostname: localhost
   client:
     registry-fetch-interval-seconds: 5
-# Development only: show Git/Config Server health details while troubleshooting (no login yet)
+
 management:
   endpoint:
     health:
       show-details: always
+
+---
+spring:
+  config:
+    activate:
+      on-profile: git
+  cloud:
+    config:
+      server:
+        git:
+          uri: ${CONFIG_REPO_URI:https://github.com/AAU-CTBE-SiTE/EAD-project-eden-yirefu-ugr-2749-16-config.git}
+          default-label: ${CONFIG_REPO_BRANCH:main}
+          username: ${GIT_USERNAME:}
+          password: ${GIT_TOKEN:}
+          clone-on-start: false
+          timeout: 5

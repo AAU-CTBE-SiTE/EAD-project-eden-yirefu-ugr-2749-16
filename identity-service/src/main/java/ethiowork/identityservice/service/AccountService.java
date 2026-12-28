@@ -98,30 +98,71 @@ public class AccountService {
     @Transactional
     public AccountResponse updateAccountStatus(UUID id, boolean active) {
 
-        UserAccount account = userAccountRepository.findById(id)
-                .orElseThrow(() ->
-                        new AccountNotFoundException("Account not found.")
-                );
+        UserAccount account = findAccount(id);
 
-        // Business rule: at least one active ADMIN must remain.
-        if (!active
-                && account.getRole() == Role.ADMIN
-                && account.isActive()) {
+        if (account.isActive() == active) {
+            return AccountResponse.from(account);
+        }
 
-            long activeAdmins =
-                    userAccountRepository.countByRoleAndActiveTrue(Role.ADMIN);
-
-            if (activeAdmins <= 1) {
-                throw new LastActiveAdminException(
-                        "Cannot deactivate the last active ADMIN account."
-                );
-            }
+        if (!active && account.getRole() == Role.ADMIN) {
+            ensureAnotherActiveAdminRemains();
         }
 
         account.setActive(active);
+        account.incrementTokenVersion();
 
         UserAccount updated = userAccountRepository.save(account);
 
         return AccountResponse.from(updated);
+    }
+
+    @Transactional
+    public AccountResponse updateAccountRole(UUID id, Role role) {
+
+        UserAccount account = findAccount(id);
+
+        if (account.getRole() == role) {
+            return AccountResponse.from(account);
+        }
+
+        if (account.isActive()
+                && account.getRole() == Role.ADMIN
+                && role != Role.ADMIN) {
+            ensureAnotherActiveAdminRemains();
+        }
+
+        account.setRole(role);
+        account.incrementTokenVersion();
+
+        UserAccount updated = userAccountRepository.save(account);
+
+        return AccountResponse.from(updated);
+    }
+
+    private UserAccount findAccount(UUID id) {
+        return userAccountRepository.findById(id)
+                .orElseThrow(() ->
+                        new AccountNotFoundException("Account not found.")
+                );
+    }
+
+    private void ensureAnotherActiveAdminRemains() {
+
+        Short lockId = userAccountRepository.lockAdminInvariantRow();
+
+        if (lockId == null || lockId != 1) {
+            throw new IllegalStateException(
+                    "Could not acquire the administrator protection lock."
+            );
+        }
+
+        long activeAdmins =
+                userAccountRepository.countByRoleAndActiveTrue(Role.ADMIN);
+
+        if (activeAdmins <= 1) {
+            throw new LastActiveAdminException(
+                    "Cannot remove the last active ADMIN account."
+            );
+        }
     }
 }

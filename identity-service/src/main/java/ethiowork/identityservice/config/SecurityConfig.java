@@ -99,6 +99,15 @@ public class SecurityConfig {
                 );
             }
 
+            Number tokenVersion = jwt.getClaim("tokenVersion");
+
+            if (tokenVersion == null ||
+                    tokenVersion.longValue() != account.getTokenVersion()) {
+                throw new InvalidBearerTokenException(
+                        "Token has been revoked."
+                );
+            }
+
             String tokenRole = jwt.getClaimAsString("role");
 
             if (tokenRole == null ||

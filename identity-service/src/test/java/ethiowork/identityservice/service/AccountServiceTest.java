@@ -3,6 +3,7 @@ package ethiowork.identityservice.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -82,6 +83,7 @@ class AccountServiceTest {
         )).isTrue();
 
         assertThat(saved.isActive()).isTrue();
+        assertThat(saved.getTokenVersion()).isZero();
         assertThat(response.role()).isEqualTo(Role.EMPLOYEE);
     }
 
@@ -120,6 +122,7 @@ class AccountServiceTest {
         when(userAccountRepository.findById(adminId))
                 .thenReturn(Optional.of(lastAdmin));
 
+        when(userAccountRepository.lockAdminInvariantRow()).thenReturn((short) 1);
         when(userAccountRepository.countByRoleAndActiveTrue(Role.ADMIN))
                 .thenReturn(1L);
 
@@ -128,5 +131,172 @@ class AccountServiceTest {
         )
                 .isInstanceOf(LastActiveAdminException.class)
                 .hasMessageContaining("last active ADMIN");
+    }
+
+    @Test
+    void updateStatusIncrementsTokenVersionWhenStatusChanges() {
+
+        UUID accountId = UUID.randomUUID();
+
+        UserAccount account = new UserAccount(
+                "Employee",
+                "employee@ethiowork.test",
+                passwordEncoder.encode("EmployeePass123!"),
+                Role.EMPLOYEE,
+                true
+        );
+
+        when(userAccountRepository.findById(accountId))
+                .thenReturn(Optional.of(account));
+
+        when(userAccountRepository.save(any(UserAccount.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        AccountResponse response =
+                accountService.updateAccountStatus(accountId, false);
+
+        assertThat(account.isActive()).isFalse();
+        assertThat(account.getTokenVersion()).isEqualTo(1L);
+        assertThat(response.active()).isFalse();
+    }
+
+    @Test
+    void updateStatusDoesNotIncrementVersionWhenStatusIsUnchanged() {
+
+        UUID accountId = UUID.randomUUID();
+
+        UserAccount account = new UserAccount(
+                "Employee",
+                "employee@ethiowork.test",
+                passwordEncoder.encode("EmployeePass123!"),
+                Role.EMPLOYEE,
+                true
+        );
+
+        when(userAccountRepository.findById(accountId))
+                .thenReturn(Optional.of(account));
+
+        AccountResponse response =
+                accountService.updateAccountStatus(accountId, true);
+
+        assertThat(account.getTokenVersion()).isZero();
+        assertThat(response.active()).isTrue();
+
+        verify(userAccountRepository, never())
+                .save(any(UserAccount.class));
+    }
+
+    @Test
+    void updateRoleChangesRoleAndIncrementsTokenVersion() {
+
+        UUID accountId = UUID.randomUUID();
+
+        UserAccount account = new UserAccount(
+                "Employee",
+                "employee@ethiowork.test",
+                passwordEncoder.encode("EmployeePass123!"),
+                Role.EMPLOYEE,
+                true
+        );
+
+        when(userAccountRepository.findById(accountId))
+                .thenReturn(Optional.of(account));
+
+        when(userAccountRepository.save(any(UserAccount.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        AccountResponse response =
+                accountService.updateAccountRole(accountId, Role.MANAGER);
+
+        assertThat(account.getRole()).isEqualTo(Role.MANAGER);
+        assertThat(account.getTokenVersion()).isEqualTo(1L);
+        assertThat(response.role()).isEqualTo(Role.MANAGER);
+    }
+
+    @Test
+    void updateRoleDoesNotIncrementVersionWhenRoleIsUnchanged() {
+
+        UUID accountId = UUID.randomUUID();
+
+        UserAccount account = new UserAccount(
+                "Employee",
+                "employee@ethiowork.test",
+                passwordEncoder.encode("EmployeePass123!"),
+                Role.EMPLOYEE,
+                true
+        );
+
+        when(userAccountRepository.findById(accountId))
+                .thenReturn(Optional.of(account));
+
+        AccountResponse response =
+                accountService.updateAccountRole(accountId, Role.EMPLOYEE);
+
+        assertThat(account.getTokenVersion()).isZero();
+        assertThat(response.role()).isEqualTo(Role.EMPLOYEE);
+
+        verify(userAccountRepository, never())
+                .save(any(UserAccount.class));
+    }
+
+    @Test
+    void updateRolePreventsDemotingLastActiveAdmin() {
+
+        UUID adminId = UUID.randomUUID();
+
+        UserAccount lastAdmin = new UserAccount(
+                "Root Admin",
+                "admin@ethiowork.test",
+                passwordEncoder.encode("AdminPass123!"),
+                Role.ADMIN,
+                true
+        );
+
+        when(userAccountRepository.findById(adminId))
+                .thenReturn(Optional.of(lastAdmin));
+
+        when(userAccountRepository.lockAdminInvariantRow()).thenReturn((short) 1);
+        when(userAccountRepository.countByRoleAndActiveTrue(Role.ADMIN))
+                .thenReturn(1L);
+
+        assertThatThrownBy(() ->
+                accountService.updateAccountRole(adminId, Role.MANAGER)
+        )
+                .isInstanceOf(LastActiveAdminException.class)
+                .hasMessageContaining("last active ADMIN");
+
+        assertThat(lastAdmin.getRole()).isEqualTo(Role.ADMIN);
+        assertThat(lastAdmin.getTokenVersion()).isZero();
+    }
+
+    @Test
+    void updateRoleAllowsDemotingAdminWhenAnotherActiveAdminRemains() {
+
+        UUID adminId = UUID.randomUUID();
+
+        UserAccount admin = new UserAccount(
+                "Secondary Admin",
+                "secondary@ethiowork.test",
+                passwordEncoder.encode("AdminPass123!"),
+                Role.ADMIN,
+                true
+        );
+
+        when(userAccountRepository.findById(adminId))
+                .thenReturn(Optional.of(admin));
+
+        when(userAccountRepository.lockAdminInvariantRow()).thenReturn((short) 1);
+        when(userAccountRepository.countByRoleAndActiveTrue(Role.ADMIN))
+                .thenReturn(2L);
+
+        when(userAccountRepository.save(any(UserAccount.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        AccountResponse response =
+                accountService.updateAccountRole(adminId, Role.MANAGER);
+
+        assertThat(admin.getRole()).isEqualTo(Role.MANAGER);
+        assertThat(admin.getTokenVersion()).isEqualTo(1L);
+        assertThat(response.role()).isEqualTo(Role.MANAGER);
     }
 }
