@@ -17,5 +17,24 @@ services:
       timeout: 5s
       retries: 5
 
+  postgres-work:
+    image: postgres:16-alpine
+    container_name: ethiowork-postgres-work
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${WORK_DB_NAME:-ethiowork_work}
+      POSTGRES_USER: ${WORK_DB_USER:-ethiowork_work_user}
+      POSTGRES_PASSWORD: ${WORK_DB_PASSWORD:?Set WORK_DB_PASSWORD in your .env file}
+    ports:
+      - "127.0.0.1:${WORK_DB_PORT:-5433}:5432"
+    volumes:
+      - work_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${WORK_DB_USER:-ethiowork_work_user} -d ${WORK_DB_NAME:-ethiowork_work}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   identity_postgres_data:
+  work_postgres_data:

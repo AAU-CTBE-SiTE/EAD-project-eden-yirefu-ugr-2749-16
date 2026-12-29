@@ -23,6 +23,7 @@ jobs:
           - discovery-server
           - api-gateway
           - identity-service
+          - work-management-service
 
     steps:
       - name: Checkout repository

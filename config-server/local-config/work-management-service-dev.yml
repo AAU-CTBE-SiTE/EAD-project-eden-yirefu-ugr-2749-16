@@ -1,0 +1,6 @@
+ethiowork:
+  local-config:
+    source: local-native
+    service: work-management-service
+    environment: development
+    test-message: "Work Management Service local configuration delivery is working"
