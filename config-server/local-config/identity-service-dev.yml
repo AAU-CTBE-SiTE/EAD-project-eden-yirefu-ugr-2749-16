@@ -1,4 +1,4 @@
-﻿ethiowork:
+ethiowork:
   local-config:
     source: local-native
     service: identity-service

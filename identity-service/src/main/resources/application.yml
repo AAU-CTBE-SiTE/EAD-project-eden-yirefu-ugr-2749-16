@@ -25,6 +25,9 @@ app:
     secret: ${JWT_SECRET:}
     issuer: ${JWT_ISSUER:ethiowork-identity-service}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:1800}
+  internal:
+    gateway-service-key: ${GATEWAY_INTERNAL_SERVICE_KEY:}
+    work-management-service-key: ${WORK_MANAGEMENT_INTERNAL_SERVICE_KEY:}
   bootstrap:
     admin:
       enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
@@ -42,6 +45,10 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
 
 ---
 spring:
@@ -60,3 +67,15 @@ management:
   endpoint:
     health:
       show-details: always
+
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://discovery-server:8761/eureka}

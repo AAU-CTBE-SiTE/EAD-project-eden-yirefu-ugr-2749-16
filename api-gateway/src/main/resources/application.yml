@@ -13,6 +13,37 @@ spring:
       # Time limits for calls from the Gateway to downstream services
       connect-timeout: 2s
       read-timeout: 10s
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            # Identity Service: shared across dev and docker profiles
+            - id: identity-service
+              uri: lb://identity-service
+              predicates:
+                - Path=/api/auth/**,/api/accounts/**
+            # Work Management Service: shared across dev and docker profiles
+            - id: work-management-service
+              uri: lb://work-management-service
+              predicates:
+                - Path=/api/work-management/**,/api/employees/**,/api/clients/**,/api/projects/**,/api/tasks/**,/api/timesheets/**,/api/dashboards/**,/api/reports/**
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:}
+    issuer: ${JWT_ISSUER:ethiowork-identity-service}
+  security:
+    revocation:
+      enabled: ${REVOCATION_SYNC_ENABLED:true}
+      identity-base-url: ${IDENTITY_INTERNAL_URL:http://localhost:8081}
+      service-id: api-gateway
+      service-key: ${GATEWAY_INTERNAL_SERVICE_KEY:}
+      poll-interval: 10s
+      request-timeout: 3s
+      max-snapshot-age: 25s
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
 
 eureka:
   client:
@@ -24,6 +55,13 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,revocationSync
   info:
     env:
       enabled: true
@@ -36,23 +74,6 @@ spring:
   config:
     activate:
       on-profile: dev
-  cloud:
-    gateway:
-      server:
-        webmvc:
-          routes:
-            # Identity Service: routes auth and account endpoints through Eureka (Authorization header forwarded by default)
-            - id: identity-service
-              uri: lb://identity-service
-              predicates:
-                - Path=/api/auth/**,/api/accounts/**
-            # Infrastructure test route: proves Eureka discovery works
-            - id: config-health
-              uri: lb://config-server
-              predicates:
-                - Path=/internal/config-health
-              filters:
-                - SetPath=/actuator/health
 server:
   address: 127.0.0.1
 eureka:
@@ -60,7 +81,6 @@ eureka:
     hostname: localhost
   client:
     registry-fetch-interval-seconds: 5
-# Development only: expose refresh and health details (no login yet)
 management:
   endpoint:
     health:
@@ -69,3 +89,19 @@ management:
     web:
       exposure:
         include: health,info,refresh
+
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+app:
+  security:
+    revocation:
+      identity-base-url: ${IDENTITY_INTERNAL_URL:http://identity-service:8081}
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://discovery-server:8761/eureka}

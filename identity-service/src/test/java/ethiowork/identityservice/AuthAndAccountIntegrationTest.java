@@ -7,16 +7,29 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import javax.crypto.spec.SecretKeySpec;
+
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -43,7 +56,11 @@ class AuthAndAccountIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Value("${app.jwt.secret}")
+    private String jwtSecret;
+
     private UserAccount admin;
+    private UserAccount manager;
     private UserAccount employee;
 
     @BeforeEach
@@ -54,6 +71,13 @@ class AuthAndAccountIntegrationTest {
                 "admin@ethiowork.test",
                 passwordEncoder.encode("AdminPass123!"),
                 Role.ADMIN,
+                true
+        ));
+        manager = userAccountRepository.save(new UserAccount(
+                "Manager User",
+                "manager@ethiowork.test",
+                passwordEncoder.encode("ManagerPass123!"),
+                Role.MANAGER,
                 true
         ));
         employee = userAccountRepository.save(new UserAccount(
@@ -107,6 +131,46 @@ class AuthAndAccountIntegrationTest {
     }
 
     @Test
+    void wrongIssuerJwtReturns401() throws Exception {
+        SecretKeySpec key = new SecretKeySpec(jwtSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        JwtEncoder encoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
+        Instant now = Instant.now();
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("wrong-issuer")
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(1800))
+                .subject(admin.getId().toString())
+                .claim("email", admin.getEmail())
+                .claim("role", admin.getRole().name())
+                .claim("tokenVersion", admin.getTokenVersion())
+                .build();
+
+        String wrongIssuerToken = encoder.encode(
+                JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)
+        ).getTokenValue();
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + wrongIssuerToken))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void actuatorHealthLivenessAndReadinessArePermitted() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        mockMvc.perform(get("/actuator/health/liveness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        mockMvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
     void adminCanCreateFilterAndDeactivateAccount() throws Exception {
         String adminToken = loginAndExtractToken("admin@ethiowork.test", "AdminPass123!");
 
@@ -138,7 +202,7 @@ class AuthAndAccountIntegrationTest {
                         .param("role", "MANAGER")
                         .param("active", "true"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].email").value("dawit@ethiowork.test"));
+                .andExpect(jsonPath("$.content[?(@.email == 'dawit@ethiowork.test')]").exists());
 
         // Obtain token before deactivation, then deactivate account
         String dawitToken = loginAndExtractToken("dawit@ethiowork.test", "TempPassword123!");
@@ -259,13 +323,34 @@ class AuthAndAccountIntegrationTest {
     }
 
     @Test
-    void roleChangeRevokesOldTokenAndNewTokenUsesUpdatedRole() throws Exception {
+    void roleChangeBetweenManagerAndAdminRevokesOldTokenAndUsesUpdatedRole() throws Exception {
         String adminToken = loginAndExtractToken("admin@ethiowork.test", "AdminPass123!");
-        String oldEmployeeToken = loginAndExtractToken("employee@ethiowork.test", "EmpPass123!");
+        String oldManagerToken = loginAndExtractToken("manager@ethiowork.test", "ManagerPass123!");
 
-        String employeeId = employee.getId().toString();
+        String managerId = manager.getId().toString();
 
-        mockMvc.perform(patch("/api/accounts/" + employeeId + "/role")
+        mockMvc.perform(patch("/api/accounts/" + managerId + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + oldManagerToken))
+                .andExpect(status().isUnauthorized());
+
+        String promotedToken = loginAndExtractToken(
+                "manager@ethiowork.test", "ManagerPass123!"
+        );
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + promotedToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
+        // Demote back to MANAGER (another active ADMIN remains)
+        mockMvc.perform(patch("/api/accounts/" + managerId + "/role")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"MANAGER\"}"))
@@ -273,16 +358,40 @@ class AuthAndAccountIntegrationTest {
                 .andExpect(jsonPath("$.role").value("MANAGER"));
 
         mockMvc.perform(get("/api/auth/me")
-                        .header("Authorization", "Bearer " + oldEmployeeToken))
+                        .header("Authorization", "Bearer " + promotedToken))
                 .andExpect(status().isUnauthorized());
+    }
 
-        String newEmployeeToken = loginAndExtractToken(
-                "employee@ethiowork.test", "EmpPass123!"
-        );
+    @Test
+    void roleConversionsInvolvingEmployeeAreRejectedUnderBr18() throws Exception {
+        String adminToken = loginAndExtractToken("admin@ethiowork.test", "AdminPass123!");
 
-        mockMvc.perform(get("/api/auth/me")
-                        .header("Authorization", "Bearer " + newEmployeeToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role").value("MANAGER"));
+        mockMvc.perform(patch("/api/accounts/" + employee.getId() + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"MANAGER\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Role change not permitted"));
+
+        mockMvc.perform(patch("/api/accounts/" + employee.getId() + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"ADMIN\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Role change not permitted"));
+
+        mockMvc.perform(patch("/api/accounts/" + manager.getId() + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"EMPLOYEE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Role change not permitted"));
+
+        mockMvc.perform(patch("/api/accounts/" + admin.getId() + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"EMPLOYEE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Role change not permitted"));
     }
 }

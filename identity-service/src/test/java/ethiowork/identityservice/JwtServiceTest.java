@@ -20,6 +20,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -36,7 +37,7 @@ class JwtServiceTest {
     private static final String OTHER_SECRET =
             "different-secret-key-with-at-least-32-bytes!";
 
-    private JwtService createJwtService(String secret, long expirationSeconds) {
+    private JwtService createJwtService(String secret, String issuer, long expirationSeconds) {
         SecretKeySpec key = new SecretKeySpec(
                 secret.getBytes(StandardCharsets.UTF_8),
                 "HmacSHA256"
@@ -44,14 +45,15 @@ class JwtServiceTest {
 
         JwtEncoder encoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
 
-        JwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
+        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
 
         return new JwtService(
                 encoder,
                 decoder,
-                new JwtProperties(secret, "ethiowork-test", expirationSeconds)
+                new JwtProperties(secret, issuer, expirationSeconds)
         );
     }
 
@@ -71,7 +73,7 @@ class JwtServiceTest {
 
     @Test
     void generatesAndValidatesTokenClaims() {
-        JwtService jwtService = createJwtService(VALID_SECRET, 1800);
+        JwtService jwtService = createJwtService(VALID_SECRET, "ethiowork-test", 1800);
         UserAccount user = sampleUser();
 
         JwtService.IssuedToken issued = jwtService.generateToken(user);
@@ -87,7 +89,7 @@ class JwtServiceTest {
 
     @Test
     void generatesTokenWithUpdatedTokenVersion() {
-        JwtService jwtService = createJwtService(VALID_SECRET, 1800);
+        JwtService jwtService = createJwtService(VALID_SECRET, "ethiowork-test", 1800);
         UserAccount user = sampleUser();
 
         user.incrementTokenVersion();
@@ -97,15 +99,27 @@ class JwtServiceTest {
 
         assertThat(((Number) decoded.getClaim("tokenVersion")).longValue()).isEqualTo(1L);
     }
+
     @Test
     void rejectsTokenSignedWithDifferentSecret() {
-        JwtService issuer = createJwtService(VALID_SECRET, 1800);
-        JwtService verifier = createJwtService(OTHER_SECRET, 1800);
+        JwtService issuer = createJwtService(VALID_SECRET, "ethiowork-test", 1800);
+        JwtService verifier = createJwtService(OTHER_SECRET, "ethiowork-test", 1800);
 
         String token = issuer.generateToken(sampleUser()).tokenValue();
 
         assertThatThrownBy(() -> verifier.parseAndValidate(token))
                 .isInstanceOf(Exception.class);
+    }
+
+    @Test
+    void rejectsTokenWithUnexpectedIssuer() {
+        JwtService issuer = createJwtService(VALID_SECRET, "other-issuer", 1800);
+        JwtService verifier = createJwtService(VALID_SECRET, "ethiowork-test", 1800);
+
+        String token = issuer.generateToken(sampleUser()).tokenValue();
+
+        assertThatThrownBy(() -> verifier.parseAndValidate(token))
+                .isInstanceOf(JwtValidationException.class);
     }
 
     @Test
@@ -117,9 +131,10 @@ class JwtServiceTest {
 
         JwtEncoder encoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
 
-        JwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
+        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer("ethiowork-test"));
 
         Instant now = Instant.now();
 

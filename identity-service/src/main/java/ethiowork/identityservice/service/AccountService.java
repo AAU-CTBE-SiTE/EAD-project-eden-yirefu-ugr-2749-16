@@ -15,6 +15,7 @@ import ethiowork.identityservice.entity.Role;
 import ethiowork.identityservice.entity.UserAccount;
 import ethiowork.identityservice.exception.AccountNotFoundException;
 import ethiowork.identityservice.exception.DuplicateEmailException;
+import ethiowork.identityservice.exception.InvalidRoleTransitionException;
 import ethiowork.identityservice.exception.LastActiveAdminException;
 import ethiowork.identityservice.repository.UserAccountRepository;
 
@@ -120,14 +121,22 @@ public class AccountService {
     public AccountResponse updateAccountRole(UUID id, Role role) {
 
         UserAccount account = findAccount(id);
+        Role currentRole = account.getRole();
 
-        if (account.getRole() == role) {
+        if (currentRole == role) {
             return AccountResponse.from(account);
         }
 
+        // BR-18: role changes are permitted only between ADMIN and MANAGER in version 1.
+        if (currentRole == Role.EMPLOYEE || role == Role.EMPLOYEE) {
+            throw new InvalidRoleTransitionException(
+                    "Role changes are permitted only between ADMIN and MANAGER."
+            );
+        }
+
         if (account.isActive()
-                && account.getRole() == Role.ADMIN
-                && role != Role.ADMIN) {
+                && currentRole == Role.ADMIN
+                && role == Role.MANAGER) {
             ensureAnotherActiveAdminRemains();
         }
 

@@ -2,6 +2,7 @@ package ethiowork.identityservice.config;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import javax.crypto.spec.SecretKeySpec;
@@ -10,6 +11,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -22,14 +24,17 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 import ethiowork.identityservice.entity.UserAccount;
 import ethiowork.identityservice.repository.UserAccountRepository;
+import ethiowork.identityservice.security.InternalServiceKeyFilter;
 
 @Configuration
 public class SecurityConfig {
@@ -40,7 +45,10 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecretKeySpec jwtSecretKey(JwtProperties jwtProperties) {
+    public SecretKeySpec jwtSecretKey(
+            JwtProperties jwtProperties,
+            InternalSecurityProperties internalSecurityProperties
+    ) {
         String secret = jwtProperties.secret();
 
         if (secret == null ||
@@ -49,6 +57,8 @@ public class SecurityConfig {
                     "JWT_SECRET (app.jwt.secret) must be configured with at least 32 characters for HS256 signing."
             );
         }
+
+        internalSecurityProperties.validateAgainst(jwtProperties);
 
         return new SecretKeySpec(
                 secret.getBytes(StandardCharsets.UTF_8),
@@ -62,10 +72,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(SecretKeySpec jwtSecretKey) {
-        return NimbusJwtDecoder.withSecretKey(jwtSecretKey)
+    public JwtDecoder jwtDecoder(SecretKeySpec jwtSecretKey, JwtProperties jwtProperties) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSecretKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
+        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(jwtProperties.issuer()));
+        return decoder;
     }
 
     @Bean
@@ -128,6 +140,55 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Order(1)
+    public SecurityFilterChain internalSecurityFilterChain(
+            HttpSecurity http,
+            JwtProperties jwtProperties,
+            InternalSecurityProperties internalSecurityProperties
+    ) throws Exception {
+        internalSecurityProperties.validateAgainst(jwtProperties);
+
+        InternalServiceKeyFilter serviceKeyFilter = new InternalServiceKeyFilter(Map.of(
+                InternalSecurityProperties.GATEWAY_SERVICE_ID,
+                internalSecurityProperties.gatewayServiceKey(),
+                InternalSecurityProperties.WORK_MANAGEMENT_SERVICE_ID,
+                internalSecurityProperties.workManagementServiceKey()
+        ));
+
+        http
+                .securityMatcher("/internal/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authException) -> {
+                            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+                            response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+                            response.getWriter().write(
+                                    "{\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Valid internal service credentials are required.\"}"
+                            );
+                        })
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            response.setStatus(HttpStatus.FORBIDDEN.value());
+                            response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+                            response.getWriter().write(
+                                    "{\"title\":\"Forbidden\",\"status\":403,\"detail\":\"Access denied.\"}"
+                            );
+                        })
+                )
+                .addFilterBefore(serviceKeyFilter, AuthorizationFilter.class)
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/internal/security/token-versions")
+                        .hasAuthority(InternalServiceKeyFilter.TOKEN_VERSION_READ_AUTHORITY)
+                        .anyRequest().denyAll()
+                );
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationConverter jwtAuthenticationConverter
@@ -172,6 +233,8 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 "/actuator/health",
+                                "/actuator/health/liveness",
+                                "/actuator/health/readiness",
                                 "/actuator/info"
                         ).permitAll()
 

@@ -24,6 +24,7 @@ import ethiowork.identityservice.dto.CreateAccountRequest;
 import ethiowork.identityservice.entity.Role;
 import ethiowork.identityservice.entity.UserAccount;
 import ethiowork.identityservice.exception.DuplicateEmailException;
+import ethiowork.identityservice.exception.InvalidRoleTransitionException;
 import ethiowork.identityservice.exception.LastActiveAdminException;
 import ethiowork.identityservice.repository.UserAccountRepository;
 
@@ -187,15 +188,15 @@ class AccountServiceTest {
     }
 
     @Test
-    void updateRoleChangesRoleAndIncrementsTokenVersion() {
+    void updateRolePromotesManagerToAdminAndIncrementsTokenVersion() {
 
         UUID accountId = UUID.randomUUID();
 
         UserAccount account = new UserAccount(
-                "Employee",
-                "employee@ethiowork.test",
-                passwordEncoder.encode("EmployeePass123!"),
-                Role.EMPLOYEE,
+                "Manager",
+                "manager@ethiowork.test",
+                passwordEncoder.encode("ManagerPass123!"),
+                Role.MANAGER,
                 true
         );
 
@@ -206,11 +207,57 @@ class AccountServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         AccountResponse response =
-                accountService.updateAccountRole(accountId, Role.MANAGER);
+                accountService.updateAccountRole(accountId, Role.ADMIN);
 
-        assertThat(account.getRole()).isEqualTo(Role.MANAGER);
+        assertThat(account.getRole()).isEqualTo(Role.ADMIN);
         assertThat(account.getTokenVersion()).isEqualTo(1L);
-        assertThat(response.role()).isEqualTo(Role.MANAGER);
+        assertThat(response.role()).isEqualTo(Role.ADMIN);
+    }
+
+    @Test
+    void updateRoleRejectsEmployeeToManagerUnderBr18() {
+        UUID accountId = UUID.randomUUID();
+        UserAccount employee = new UserAccount(
+                "Employee",
+                "employee@ethiowork.test",
+                passwordEncoder.encode("EmployeePass123!"),
+                Role.EMPLOYEE,
+                true
+        );
+
+        when(userAccountRepository.findById(accountId))
+                .thenReturn(Optional.of(employee));
+
+        assertThatThrownBy(() ->
+                accountService.updateAccountRole(accountId, Role.MANAGER)
+        ).isInstanceOf(InvalidRoleTransitionException.class);
+
+        assertThat(employee.getRole()).isEqualTo(Role.EMPLOYEE);
+        assertThat(employee.getTokenVersion()).isZero();
+        verify(userAccountRepository, never()).save(any(UserAccount.class));
+    }
+
+    @Test
+    void updateRoleRejectsManagerToEmployeeUnderBr18() {
+        UUID accountId = UUID.randomUUID();
+        UserAccount manager = new UserAccount(
+                "Manager",
+                "manager@ethiowork.test",
+                passwordEncoder.encode("ManagerPass123!"),
+                Role.MANAGER,
+                true
+        );
+
+        when(userAccountRepository.findById(accountId))
+                .thenReturn(Optional.of(manager));
+
+        assertThatThrownBy(() ->
+                accountService.updateAccountRole(accountId, Role.EMPLOYEE)
+        ).isInstanceOf(InvalidRoleTransitionException.class);
+
+        assertThat(manager.getRole()).isEqualTo(Role.MANAGER);
+        assertThat(manager.getTokenVersion()).isZero();
+        verify(userAccountRepository, never()).save(any(UserAccount.class));
     }
 
     @Test
