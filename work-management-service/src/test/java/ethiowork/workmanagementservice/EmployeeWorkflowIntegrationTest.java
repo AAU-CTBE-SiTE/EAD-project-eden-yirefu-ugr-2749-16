@@ -52,6 +52,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import ethiowork.workmanagementservice.entity.Employee;
 import ethiowork.workmanagementservice.entity.EmployeeProvisioningStatus;
 import ethiowork.workmanagementservice.repository.EmployeeRepository;
+import ethiowork.workmanagementservice.repository.ProjectMemberRepository;
+import ethiowork.workmanagementservice.repository.TaskRepository;
+import ethiowork.workmanagementservice.repository.TimesheetRepository;
 import ethiowork.workmanagementservice.security.TokenVersionCache;
 import ethiowork.workmanagementservice.security.TokenVersionEntry;
 import ethiowork.workmanagementservice.security.TokenVersionSnapshotResponse;
@@ -272,6 +275,15 @@ class EmployeeWorkflowIntegrationTest {
     private EmployeeRepository employeeRepository;
 
     @Autowired
+    private ProjectMemberRepository projectMemberRepository;
+
+    @Autowired
+    private TaskRepository taskRepository;
+
+    @Autowired
+    private TimesheetRepository timesheetRepository;
+
+    @Autowired
     private TokenVersionCache tokenVersionCache;
 
     @Value("${app.jwt.secret}")
@@ -287,6 +299,9 @@ class EmployeeWorkflowIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        projectMemberRepository.deleteAll();
+        taskRepository.deleteAll();
+        timesheetRepository.deleteAll();
         employeeRepository.deleteAll();
         ACCOUNTS_BY_REQUEST.clear();
         ACCOUNTS_BY_ID.clear();
