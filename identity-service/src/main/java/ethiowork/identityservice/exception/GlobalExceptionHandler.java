@@ -6,6 +6,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import ethiowork.identityservice.security.TraceIdFilter;
+
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -42,7 +44,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Authentication failed");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(DuplicateEmailException.class)
@@ -56,7 +58,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Email already exists");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -69,7 +71,7 @@ public class GlobalExceptionHandler {
                     "An account with this email already exists."
             );
             problem.setTitle("Email already exists");
-            return problem;
+            return withTraceId(problem);
         }
 
         // Do not disguise unrelated integrity or database errors as duplicate-email conflicts.
@@ -78,7 +80,7 @@ public class GlobalExceptionHandler {
                 "An unexpected error occurred."
         );
         problem.setTitle("Internal server error");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(AccountNotFoundException.class)
@@ -92,7 +94,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Account not found");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(LastActiveAdminException.class)
@@ -106,7 +108,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Last active administrator");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(InvalidRoleTransitionException.class)
@@ -120,7 +122,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Role change not permitted");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(ManagerChangeBlockedException.class)
@@ -131,7 +133,7 @@ public class GlobalExceptionHandler {
         );
         problem.setTitle("Manager has active projects");
         problem.setProperty("blockingProjects", ex.getBlockingProjects());
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(WorkManagementUnavailableException.class)
@@ -141,7 +143,7 @@ public class GlobalExceptionHandler {
                 ex.getMessage()
         );
         problem.setTitle("Manager change workflow cancelled");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(InvalidAccountOperationException.class)
@@ -155,7 +157,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Operation not permitted");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(IllegalStateException.class)
@@ -169,7 +171,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Operation conflict");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -193,7 +195,7 @@ public class GlobalExceptionHandler {
         problem.setTitle("Invalid request");
         problem.setProperty("errors", fieldErrors);
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler({
@@ -209,7 +211,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Invalid request");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -223,7 +225,7 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Forbidden");
 
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(Exception.class)
@@ -236,9 +238,13 @@ public class GlobalExceptionHandler {
 
         problem.setTitle("Internal server error");
 
-        return problem;
+        return withTraceId(problem);
     }
 
+    private ProblemDetail withTraceId(ProblemDetail problem) {
+        problem.setProperty("traceId", TraceIdFilter.currentTraceId());
+        return problem;
+    }
     public static boolean isDuplicateEmailConstraintViolation(Throwable exception) {
         return isConstraintViolation(exception, EMAIL_UNIQUE_CONSTRAINT, UNIQUE_EMAIL_CONSTRAINT_MESSAGE);
     }

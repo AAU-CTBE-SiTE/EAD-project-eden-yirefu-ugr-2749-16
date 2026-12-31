@@ -6,6 +6,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import ethiowork.workmanagementservice.security.TraceIdFilter;
+
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,28 +44,28 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleNotFound(RuntimeException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
         problem.setTitle("Resource not found");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(DuplicateEmployeeEmailException.class)
     public ProblemDetail handleDuplicateEmail(DuplicateEmployeeEmailException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Email already exists");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler({EmployeeOperationConflictException.class, ResourceConflictException.class})
     public ProblemDetail handleOperationConflict(RuntimeException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Operation not permitted");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(BusinessAccessDeniedException.class)
     public ProblemDetail handleAccessDenied(BusinessAccessDeniedException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
         problem.setTitle("Forbidden");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(IdentitySyncException.class)
@@ -76,7 +78,7 @@ public class GlobalExceptionHandler {
         if (ex.getProvisioningStatus() != null) {
             problem.setProperty("provisioningStatus", ex.getProvisioningStatus().name());
         }
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -87,7 +89,7 @@ public class GlobalExceptionHandler {
                     "An employee with this email already exists."
             );
             problem.setTitle("Email already exists");
-            return problem;
+            return withTraceId(problem);
         }
         if (matchesUniqueConstraint(ex, CLIENT_NAME_UNIQUE_CONSTRAINT, UNIQUE_CLIENT_NAME_CONSTRAINT_MESSAGE)) {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(
@@ -95,7 +97,7 @@ public class GlobalExceptionHandler {
                     "A client with this name already exists."
             );
             problem.setTitle("Client name already exists");
-            return problem;
+            return withTraceId(problem);
         }
         if (matchesUniqueConstraint(ex, PROJECT_MEMBER_UNIQUE_CONSTRAINT, UNIQUE_PROJECT_MEMBER_CONSTRAINT_MESSAGE)) {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(
@@ -103,21 +105,21 @@ public class GlobalExceptionHandler {
                     "Employee is already a member of this project."
             );
             problem.setTitle("Duplicate project membership");
-            return problem;
+            return withTraceId(problem);
         }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "An unexpected error occurred."
         );
         problem.setTitle("Internal server error");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
         problem.setTitle("Invalid request");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -129,7 +131,7 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed.");
         problem.setTitle("Invalid request");
         problem.setProperty("errors", fieldErrors);
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class})
@@ -139,7 +141,7 @@ public class GlobalExceptionHandler {
                 "Malformed request parameter or body."
         );
         problem.setTitle("Invalid request");
-        return problem;
+        return withTraceId(problem);
     }
 
     @ExceptionHandler(Exception.class)
@@ -150,9 +152,13 @@ public class GlobalExceptionHandler {
                 "An unexpected error occurred."
         );
         problem.setTitle("Internal server error");
-        return problem;
+        return withTraceId(problem);
     }
 
+    private ProblemDetail withTraceId(ProblemDetail problem) {
+        problem.setProperty("traceId", TraceIdFilter.currentTraceId());
+        return problem;
+    }
     public static boolean isDuplicateEmailConstraintViolation(Throwable exception) {
         return matchesUniqueConstraint(exception, EMAIL_UNIQUE_CONSTRAINT, UNIQUE_EMAIL_CONSTRAINT_MESSAGE);
     }

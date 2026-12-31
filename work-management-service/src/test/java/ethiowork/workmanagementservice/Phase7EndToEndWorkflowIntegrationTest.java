@@ -71,7 +71,6 @@ import ethiowork.workmanagementservice.security.TraceIdFilter;
 @ActiveProfiles("test")
 class Phase7EndToEndWorkflowIntegrationTest {
 
-    // Fixed clock: 2026-06-15 10:00:00 Africa/Addis_Ababa (UTC+3)
     private static final ZoneId ADDIS_ABABA = ZoneId.of("Africa/Addis_Ababa");
     private static final Instant FIXED_INSTANT = Instant.parse("2026-06-15T07:00:00Z");
     private static final LocalDate FIXED_TODAY = LocalDate.of(2026, 6, 15);
@@ -183,6 +182,7 @@ class Phase7EndToEndWorkflowIntegrationTest {
         STUB_ACCOUNTS.put(manager1Id, new StubAccount(manager1Id, "Manager One", "MANAGER", true));
         STUB_ACCOUNTS.put(manager2Id, new StubAccount(manager2Id, "Manager Two", "MANAGER", true));
         STUB_ACCOUNTS.put(emp1UserId, new StubAccount(emp1UserId, "Emp One", "EMPLOYEE", true));
+        STUB_ACCOUNTS.put(emp2UserId, new StubAccount(emp2UserId, "Emp Two", "EMPLOYEE", true));
 
         emp1 = createActiveEmployee(emp1UserId, "Emp One", "emp1@ethiowork.test");
         emp2 = createActiveEmployee(emp2UserId, "Emp Two", "emp2@ethiowork.test");
@@ -208,7 +208,7 @@ class Phase7EndToEndWorkflowIntegrationTest {
 
     @Test
     void fullPhase7LifecycleEnforcesScopingStateMachinesClockRulesAndAuditing() throws Exception {
-        // 1. Task 7.3: Client creation, duplicate 409, and EMPLOYEE 403
+        // 1. Client creation, duplicate 409, and EMPLOYEE 403
         String clientId = extractId(mockMvc.perform(post("/api/clients")
                         .header("Authorization", "Bearer " + adminToken)
                         .header(TraceIdFilter.TRACE_ID_HEADER, "trace-e2e-1")
@@ -218,17 +218,24 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(header().string(TraceIdFilter.TRACE_ID_HEADER, "trace-e2e-1"))
                 .andReturn());
 
+        // Duplicate-client conflict also verifies the trace ID in the response header and body.
         mockMvc.perform(post("/api/clients")
                         .header("Authorization", "Bearer " + adminToken)
+                        .header(TraceIdFilter.TRACE_ID_HEADER, "trace-duplicate-client-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"ethio telecom\"}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(header().string(
+                        TraceIdFilter.TRACE_ID_HEADER,
+                        "trace-duplicate-client-1"
+                ))
+                .andExpect(jsonPath("$.traceId").value("trace-duplicate-client-1"));
 
         mockMvc.perform(get("/api/clients")
                         .header("Authorization", "Bearer " + emp1Token))
                 .andExpect(status().isForbidden());
 
-        // 2. Task 7.4: Project creation rejects non-MANAGER; succeeds for active MANAGER
+        // 2. Project creation rejects non-MANAGER; succeeds for active MANAGER
         mockMvc.perform(post("/api/projects")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -260,7 +267,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn());
 
-        // Manager 2 cannot see Manager 1's client or project
         mockMvc.perform(get("/api/clients")
                         .header("Authorization", "Bearer " + manager2Token))
                 .andExpect(status().isOk())
@@ -270,27 +276,24 @@ class Phase7EndToEndWorkflowIntegrationTest {
                         .header("Authorization", "Bearer " + manager2Token))
                 .andExpect(status().isForbidden());
 
-        // Manager 1 sees the client for their managed project
         mockMvc.perform(get("/api/clients")
                         .header("Authorization", "Bearer " + manager1Token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(clientId));
 
-        // 3. Task 7.5: Project members & MANAGER employee scoping
+        // 3. Project members & MANAGER employee scoping
         mockMvc.perform(post("/api/projects/" + projectId + "/members")
                         .header("Authorization", "Bearer " + manager1Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"employeeId\":\"" + emp1.getId() + "\"}"))
                 .andExpect(status().isCreated());
 
-        // Duplicate membership returns 409
         mockMvc.perform(post("/api/projects/" + projectId + "/members")
                         .header("Authorization", "Bearer " + manager1Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"employeeId\":\"" + emp1.getId() + "\"}"))
                 .andExpect(status().isConflict());
 
-        // Manager 1 sees emp1 (member) and gets 403 for emp2 (non-member)
         mockMvc.perform(get("/api/employees")
                         .header("Authorization", "Bearer " + manager1Token))
                 .andExpect(status().isOk())
@@ -301,7 +304,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                         .header("Authorization", "Bearer " + manager1Token))
                 .andExpect(status().isForbidden());
 
-        // FR-CL-05: Employee sees clientName only (no clientId or budget)
         mockMvc.perform(get("/api/projects/" + projectId)
                         .header("Authorization", "Bearer " + emp1Token))
                 .andExpect(status().isOk())
@@ -309,7 +311,7 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(jsonPath("$.clientId").doesNotExist())
                 .andExpect(jsonPath("$.budget").doesNotExist());
 
-        // 4. Task 7.6: Tasks (BR-02 ADMIN 403, overdue via fixed Clock, BR-08 state machine)
+        // 4. Tasks
         mockMvc.perform(post("/api/tasks")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -323,7 +325,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                                 """.formatted(projectId, emp1.getId())))
                 .andExpect(status().isForbidden());
 
-        // Deadline before FIXED_TODAY (2026-06-15) => overdue = true
         String taskId = extractId(mockMvc.perform(post("/api/tasks")
                         .header("Authorization", "Bearer " + manager1Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -339,21 +340,18 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(jsonPath("$.overdue").value(true))
                 .andReturn());
 
-        // BR-19: Cannot shrink project endDate before existing task deadline (2026-06-10)
         mockMvc.perform(patch("/api/projects/" + projectId + "/dates")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"startDate\":\"2026-06-01\",\"endDate\":\"2026-06-05\"}"))
                 .andExpect(status().isConflict());
 
-        // Invalid jump TODO -> IN_REVIEW rejected with 409
         mockMvc.perform(patch("/api/tasks/" + taskId + "/status")
                         .header("Authorization", "Bearer " + emp1Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"IN_REVIEW\"}"))
                 .andExpect(status().isConflict());
 
-        // Valid transitions: TODO -> IN_PROGRESS -> IN_REVIEW -> RETURN -> IN_REVIEW -> APPROVE
         mockMvc.perform(patch("/api/tasks/" + taskId + "/status")
                         .header("Authorization", "Bearer " + emp1Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -386,7 +384,7 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.overdue").value(false));
 
-        // 5. Task 7.7: Timesheets (future date rejected, BR-23 reassignment transfers approval!)
+        // 5. Timesheets
         mockMvc.perform(post("/api/timesheets")
                         .header("Authorization", "Bearer " + emp1Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -416,7 +414,57 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn());
 
-        // Reassign project from manager1 to manager2 (BR-23)
+        // Phase 8: Employee ownership isolation before manager reassignment.
+        mockMvc.perform(get("/api/tasks/" + taskId)
+                        .header("Authorization", "Bearer " + emp2Token))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/timesheets/" + tsId)
+                        .header("Authorization", "Bearer " + emp2Token))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/tasks/me")
+                        .header("Authorization", "Bearer " + emp2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
+        mockMvc.perform(get("/api/timesheets/me")
+                        .header("Authorization", "Bearer " + emp2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
+        mockMvc.perform(get("/api/tasks")
+                        .param("projectId", projectId)
+                        .header("Authorization", "Bearer " + emp2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
+        mockMvc.perform(get("/api/timesheets")
+                        .param("projectId", projectId)
+                        .header("Authorization", "Bearer " + emp2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
+        mockMvc.perform(get("/api/tasks/" + taskId)
+                        .header("Authorization", "Bearer " + manager2Token))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/timesheets/" + tsId)
+                        .header("Authorization", "Bearer " + manager2Token))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/tasks")
+                        .param("projectId", projectId)
+                        .header("Authorization", "Bearer " + manager2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
+        mockMvc.perform(get("/api/timesheets")
+                        .param("projectId", projectId)
+                        .header("Authorization", "Bearer " + manager2Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
         mockMvc.perform(patch("/api/projects/" + projectId + "/manager")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -424,7 +472,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.managerId").value(manager2Id.toString()));
 
-        // Former manager1 loses approval authority; new manager2 approves
         mockMvc.perform(post("/api/timesheets/" + tsId + "/approve")
                         .header("Authorization", "Bearer " + manager1Token))
                 .andExpect(status().isForbidden());
@@ -434,7 +481,7 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"));
 
-        // 6. Internal manager-change reservation blocks assigning manager2 or reopening completed project
+        // 6. Internal manager-change reservation
         UUID reqId = UUID.randomUUID();
         mockMvc.perform(post("/internal/managers/" + manager2Id + "/change-requests")
                         .header(InternalServiceKeyFilter.SERVICE_ID_HEADER, "identity-service")
@@ -444,7 +491,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activeProjects[0].id").value(projectId));
 
-        // Retrying the same manager-change request is idempotent.
         mockMvc.perform(post("/internal/managers/" + manager2Id + "/change-requests")
                         .header(InternalServiceKeyFilter.SERVICE_ID_HEADER, "identity-service")
                         .header(InternalServiceKeyFilter.SERVICE_KEY_HEADER, identityInternalKey)
@@ -452,7 +498,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                         .content("{\"requestId\":\"" + reqId + "\",\"ttlSeconds\":300}"))
                 .andExpect(status().isOk());
 
-        // A manager cannot have two different active change reservations.
         mockMvc.perform(post("/internal/managers/" + manager2Id + "/change-requests")
                         .header(InternalServiceKeyFilter.SERVICE_ID_HEADER, "identity-service")
                         .header(InternalServiceKeyFilter.SERVICE_KEY_HEADER, identityInternalKey)
@@ -460,7 +505,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                         .content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"ttlSeconds\":300}"))
                 .andExpect(status().isConflict());
 
-        // A request ID already owned by manager2 cannot be claimed by manager1.
         mockMvc.perform(post("/internal/managers/" + manager1Id + "/change-requests")
                         .header(InternalServiceKeyFilter.SERVICE_ID_HEADER, "identity-service")
                         .header(InternalServiceKeyFilter.SERVICE_KEY_HEADER, identityInternalKey)
@@ -468,7 +512,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                         .content("{\"requestId\":\"" + reqId + "\",\"ttlSeconds\":300}"))
                 .andExpect(status().isConflict());
 
-        // Complete project, then attempt reopen while reservation active -> 409
         mockMvc.perform(patch("/api/projects/" + projectId + "/complete")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
@@ -477,7 +520,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isConflict());
 
-        // Release reservation -> reopen succeeds
         mockMvc.perform(delete("/internal/managers/" + manager2Id + "/change-requests/" + reqId)
                         .header(InternalServiceKeyFilter.SERVICE_ID_HEADER, "identity-service")
                         .header(InternalServiceKeyFilter.SERVICE_KEY_HEADER, identityInternalKey))
@@ -488,7 +530,7 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
 
-        // 7. Task 7.8: Role-scoped dashboards
+        // 7. Role-scoped dashboards
         mockMvc.perform(get("/api/dashboards/admin")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -507,7 +549,6 @@ class Phase7EndToEndWorkflowIntegrationTest {
                 .andExpect(jsonPath("$.completedTasks").value(1))
                 .andExpect(jsonPath("$.approvedHours").value(7.5));
 
-        // Cross-role dashboard access denied
         mockMvc.perform(get("/api/dashboards/admin")
                         .header("Authorization", "Bearer " + emp1Token))
                 .andExpect(status().isForbidden());

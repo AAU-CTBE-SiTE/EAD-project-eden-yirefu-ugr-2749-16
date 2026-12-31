@@ -1,3 +1,4 @@
+
 package ethiowork.identityservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,8 +50,10 @@ import ethiowork.identityservice.security.TraceIdFilter;
 @ActiveProfiles("test")
 class ManagerChangeWorkflowIntegrationTest {
 
-    private static final Pattern ACCESS_TOKEN_PATTERN = Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
-    private static final Pattern REQUEST_ID_PATTERN = Pattern.compile("\"requestId\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern ACCESS_TOKEN_PATTERN =
+            Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern REQUEST_ID_PATTERN =
+            Pattern.compile("\"requestId\"\\s*:\\s*\"([^\"]+)\"");
 
     private static HttpServer wmServer;
     private static int wmPort;
@@ -87,14 +90,17 @@ class ManagerChangeWorkflowIntegrationTest {
     static void startServer() throws Exception {
         wmServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         wmPort = wmServer.getAddress().getPort();
+
         wmServer.createContext("/internal/managers/", exchange -> {
             LAST_TRACE_ID.set(exchange.getRequestHeaders().getFirst(TraceIdFilter.TRACE_ID_HEADER));
+
             if ("DELETE".equals(exchange.getRequestMethod())) {
                 RELEASE_CALLS.incrementAndGet();
                 exchange.sendResponseHeaders(204, -1);
                 exchange.close();
                 return;
             }
+
             if (RETURN_UNAVAILABLE.get()) {
                 byte[] err = "{\"detail\":\"Down\"}".getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(503, err.length);
@@ -103,23 +109,34 @@ class ManagerChangeWorkflowIntegrationTest {
                 }
                 return;
             }
-            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+
+            String reqBody = new String(
+                    exchange.getRequestBody().readAllBytes(),
+                    StandardCharsets.UTF_8
+            );
+
             Matcher m = REQUEST_ID_PATTERN.matcher(reqBody);
             String requestId = m.find() ? m.group(1) : UUID.randomUUID().toString();
+
             String[] parts = exchange.getRequestURI().getPath().split("/");
             String managerId = parts.length > 3 ? parts[3] : "";
+
             String projectsJson = RETURN_ACTIVE_PROJECT.get()
                     ? "[{\"id\":\"" + UUID.randomUUID() + "\",\"name\":\"Core ERP\"}]"
                     : "[]";
+
             String resp = "{\"requestId\":\"" + requestId + "\",\"managerId\":\"" + managerId
                     + "\",\"activeProjects\":" + projectsJson + "}";
+
             byte[] bytes = resp.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
+
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write(bytes);
             }
         });
+
         wmServer.start();
     }
 
@@ -141,14 +158,25 @@ class ManagerChangeWorkflowIntegrationTest {
         RETURN_UNAVAILABLE.set(false);
         RELEASE_CALLS.set(0);
         LAST_TRACE_ID.set(null);
+
         managerChangeRequestRepository.deleteAll();
         auditRecordRepository.deleteAll();
         userAccountRepository.deleteAll();
+
         admin = userAccountRepository.save(new UserAccount(
-                "Admin", "admin@ethiowork.test", passwordEncoder.encode("AdminPass123!"), Role.ADMIN, true
+                "Admin",
+                "admin@ethiowork.test",
+                passwordEncoder.encode("AdminPass123!"),
+                Role.ADMIN,
+                true
         ));
+
         manager = userAccountRepository.save(new UserAccount(
-                "Manager", "manager@ethiowork.test", passwordEncoder.encode("ManagerPass123!"), Role.MANAGER, true
+                "Manager",
+                "manager@ethiowork.test",
+                passwordEncoder.encode("ManagerPass123!"),
+                Role.MANAGER,
+                true
         ));
     }
 
@@ -163,12 +191,17 @@ class ManagerChangeWorkflowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"active\":false}"))
                 .andExpect(status().isConflict())
-                .andExpect(header().string(TraceIdFilter.TRACE_ID_HEADER, "trace-mgr-block-1"))
+                .andExpect(header().string(
+                        TraceIdFilter.TRACE_ID_HEADER,
+                        "trace-mgr-block-1"
+                ))
+                .andExpect(jsonPath("$.traceId").value("trace-mgr-block-1"))
                 .andExpect(jsonPath("$.blockingProjects[0]").exists());
 
         assertThat(LAST_TRACE_ID.get()).isEqualTo("trace-mgr-block-1");
         assertThat(RELEASE_CALLS.get()).isEqualTo(1);
         assertThat(userAccountRepository.findById(manager.getId()).orElseThrow().isActive()).isTrue();
+
         assertThat(managerChangeRequestRepository.findAll())
                 .hasSize(1)
                 .allMatch(r -> r.getStatus() == ManagerChangeStatus.CANCELLED);
@@ -185,10 +218,13 @@ class ManagerChangeWorkflowIntegrationTest {
                         .content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isServiceUnavailable());
 
-        assertThat(userAccountRepository.findById(manager.getId()).orElseThrow().getRole()).isEqualTo(Role.MANAGER);
+        assertThat(userAccountRepository.findById(manager.getId()).orElseThrow().getRole())
+                .isEqualTo(Role.MANAGER);
+
         assertThat(managerChangeRequestRepository.findAll())
                 .hasSize(1)
-                .allMatch(r -> r.getStatus() == ManagerChangeStatus.CANCELLED);
+                .allMatch(r -> r.
+                        getStatus() == ManagerChangeStatus.CANCELLED);
     }
 
     @Test
@@ -204,9 +240,12 @@ class ManagerChangeWorkflowIntegrationTest {
                 .andExpect(jsonPath("$.role").value("ADMIN"));
 
         assertThat(RELEASE_CALLS.get()).isEqualTo(1);
+
         UserAccount updated = userAccountRepository.findById(manager.getId()).orElseThrow();
+
         assertThat(updated.getRole()).isEqualTo(Role.ADMIN);
         assertThat(updated.getTokenVersion()).isEqualTo(1L);
+
         assertThat(auditRecordRepository.findAll())
                 .anyMatch(a -> "ACCOUNT_ROLE_CHANGED".equals(a.getAction())
                         && admin.getId().equals(a.getActorId())
@@ -235,8 +274,10 @@ class ManagerChangeWorkflowIntegrationTest {
                         .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isOk())
                 .andReturn();
+
         Matcher matcher = ACCESS_TOKEN_PATTERN.matcher(result.getResponse().getContentAsString());
         assertThat(matcher.find()).isTrue();
+
         return matcher.group(1);
     }
 }
