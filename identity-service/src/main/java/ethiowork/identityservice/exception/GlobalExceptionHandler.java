@@ -21,9 +21,14 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    private static final String EMAIL_UNIQUE_CONSTRAINT = "uk_users_email";
+    public static final String EMAIL_UNIQUE_CONSTRAINT = "uk_users_email";
+    public static final String PROVISIONING_REQUEST_UNIQUE_CONSTRAINT = "uk_users_provisioning_request_id";
+
     private static final Pattern UNIQUE_EMAIL_CONSTRAINT_MESSAGE = Pattern.compile(
-            "(?i)(?:unique constraint|constraint|index)\\s+[\"']?(?:[a-z0-9_]+\\.)?uk_users_email(?:_index_[a-z0-9_]+)?[\"']?(?![a-z0-9_])"
+            "(?i)(?:unique constraint|constraint|index|violation:)\\s+[\"']?(?:[a-z0-9_]+\\.)?uk_users_email(?:_index_[a-z0-9_]+)?[\"']?(?![a-z0-9_])"
+    );
+    private static final Pattern UNIQUE_PROVISIONING_REQUEST_CONSTRAINT_MESSAGE = Pattern.compile(
+            "(?i)(?:unique constraint|constraint|index|violation:)\\s+[\"']?(?:[a-z0-9_]+\\.)?uk_users_provisioning_request_id(?:_index_[a-z0-9_]+)?[\"']?(?![a-z0-9_])"
     );
 
     @ExceptionHandler(InvalidCredentialsException.class)
@@ -118,6 +123,41 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(ManagerChangeBlockedException.class)
+    public ProblemDetail handleManagerChangeBlocked(ManagerChangeBlockedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                ex.getMessage()
+        );
+        problem.setTitle("Manager has active projects");
+        problem.setProperty("blockingProjects", ex.getBlockingProjects());
+        return problem;
+    }
+
+    @ExceptionHandler(WorkManagementUnavailableException.class)
+    public ProblemDetail handleWorkManagementUnavailable(WorkManagementUnavailableException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                ex.getMessage()
+        );
+        problem.setTitle("Manager change workflow cancelled");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidAccountOperationException.class)
+    public ProblemDetail handleInvalidAccountOperation(
+            InvalidAccountOperationException ex
+    ) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                ex.getMessage()
+        );
+
+        problem.setTitle("Operation not permitted");
+
+        return problem;
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ProblemDetail handleConflict(
             IllegalStateException ex
@@ -199,20 +239,35 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    private static boolean isDuplicateEmailConstraintViolation(Throwable exception) {
+    public static boolean isDuplicateEmailConstraintViolation(Throwable exception) {
+        return isConstraintViolation(exception, EMAIL_UNIQUE_CONSTRAINT, UNIQUE_EMAIL_CONSTRAINT_MESSAGE);
+    }
+
+    public static boolean isDuplicateProvisioningRequestConstraintViolation(Throwable exception) {
+        return isConstraintViolation(
+                exception,
+                PROVISIONING_REQUEST_UNIQUE_CONSTRAINT,
+                UNIQUE_PROVISIONING_REQUEST_CONSTRAINT_MESSAGE
+        );
+    }
+
+    private static boolean isConstraintViolation(
+            Throwable exception,
+            String expectedConstraint,
+            Pattern messagePattern
+    ) {
         Throwable current = exception;
         while (current != null) {
             if (current instanceof ConstraintViolationException cve) {
                 String constraintName = normalizeConstraintName(cve.getConstraintName());
-                if (EMAIL_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraintName)) {
+                if (expectedConstraint.equalsIgnoreCase(constraintName)) {
                     return true;
                 }
-                SQLException sqlException = cve.getSQLException();
-                if (isUniqueEmailSqlException(sqlException)) {
+                if (isUniqueSqlException(cve.getSQLException(), messagePattern)) {
                     return true;
                 }
             } else if (current instanceof SQLException sqlException) {
-                if (isUniqueEmailSqlException(sqlException)) {
+                if (isUniqueSqlException(sqlException, messagePattern)) {
                     return true;
                 }
             }
@@ -221,7 +276,7 @@ public class GlobalExceptionHandler {
         return false;
     }
 
-    private static boolean isUniqueEmailSqlException(SQLException sqlException) {
+    private static boolean isUniqueSqlException(SQLException sqlException, Pattern messagePattern) {
         if (sqlException == null) {
             return false;
         }
@@ -229,7 +284,7 @@ public class GlobalExceptionHandler {
         String message = sqlException.getMessage();
         return "23505".equals(sqlState)
                 && message != null
-                && UNIQUE_EMAIL_CONSTRAINT_MESSAGE.matcher(message).find();
+                && messagePattern.matcher(message).find();
     }
 
     private static String normalizeConstraintName(String rawName) {

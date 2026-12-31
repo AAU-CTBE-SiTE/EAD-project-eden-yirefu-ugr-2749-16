@@ -20,7 +20,8 @@ import jakarta.persistence.UniqueConstraint;
 @Table(
         name = "users",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_users_email", columnNames = "email")
+                @UniqueConstraint(name = "uk_users_email", columnNames = "email"),
+                @UniqueConstraint(name = "uk_users_provisioning_request_id", columnNames = "provisioning_request_id")
         },
         indexes = {
                 @Index(name = "idx_users_role", columnList = "role"),
@@ -52,6 +53,13 @@ public class UserAccount {
     @Column(name = "token_version", nullable = false)
     private long tokenVersion = 0L;
 
+    @Column(name = "provisioning_request_id")
+    private UUID provisioningRequestId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "provisioning_state", nullable = false, length = 20)
+    private ProvisioningState provisioningState = ProvisioningState.READY;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -68,6 +76,19 @@ public class UserAccount {
         this.passwordHash = passwordHash;
         this.role = role;
         this.active = active;
+        this.provisioningState = ProvisioningState.READY;
+    }
+
+    public static UserAccount pendingEmployee(
+            String fullName,
+            String email,
+            String passwordHash,
+            UUID provisioningRequestId
+    ) {
+        UserAccount account = new UserAccount(fullName, email, passwordHash, Role.EMPLOYEE, false);
+        account.provisioningRequestId = provisioningRequestId;
+        account.provisioningState = ProvisioningState.PENDING_PROFILE;
+        return account;
     }
 
     @PrePersist
@@ -132,6 +153,18 @@ public class UserAccount {
 
     public void incrementTokenVersion() {
         this.tokenVersion = Math.incrementExact(this.tokenVersion);
+    }
+
+    public UUID getProvisioningRequestId() {
+        return provisioningRequestId;
+    }
+
+    public ProvisioningState getProvisioningState() {
+        return provisioningState;
+    }
+
+    public void setProvisioningState(ProvisioningState provisioningState) {
+        this.provisioningState = provisioningState;
     }
 
     public Instant getCreatedAt() {

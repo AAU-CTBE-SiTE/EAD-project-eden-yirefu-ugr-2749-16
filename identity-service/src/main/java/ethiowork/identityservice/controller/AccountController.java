@@ -9,6 +9,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -38,8 +40,11 @@ public class AccountController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public AccountResponse createAccount(@Valid @RequestBody CreateAccountRequest request) {
-        return accountService.createAccount(request);
+    public AccountResponse createAccount(
+            @Valid @RequestBody CreateAccountRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return accountService.createAccount(request, extractActorId(jwt));
     }
 
     @GetMapping
@@ -59,16 +64,25 @@ public class AccountController {
     @PatchMapping("/{id}/status")
     public AccountResponse updateAccountStatus(
             @PathVariable UUID id,
-            @Valid @RequestBody UpdateAccountStatusRequest request
+            @Valid @RequestBody UpdateAccountStatusRequest request,
+            @AuthenticationPrincipal Jwt jwt
     ) {
-        return accountService.updateAccountStatus(id, request.active());
+        return accountService.updateAccountStatus(id, request.active(), extractActorId(jwt));
     }
 
     @PatchMapping("/{id}/role")
     public AccountResponse updateAccountRole(
             @PathVariable UUID id,
-            @Valid @RequestBody UpdateAccountRoleRequest request
+            @Valid @RequestBody UpdateAccountRoleRequest request,
+            @AuthenticationPrincipal Jwt jwt
     ) {
-        return accountService.updateAccountRole(id, request.role());
+        return accountService.updateAccountRole(id, request.role(), extractActorId(jwt));
+    }
+
+    private static UUID extractActorId(Jwt jwt) {
+        if (jwt == null || jwt.getSubject() == null) {
+            return null;
+        }
+        return UUID.fromString(jwt.getSubject());
     }
 }

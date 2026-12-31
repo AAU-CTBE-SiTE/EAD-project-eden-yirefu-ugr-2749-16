@@ -24,6 +24,8 @@ app:
   jwt:
     secret: ${JWT_SECRET:}
     issuer: ${JWT_ISSUER:ethiowork-identity-service}
+  internal:
+    identity-service-key: ${IDENTITY_INTERNAL_SERVICE_KEY:}
   security:
     revocation:
       enabled: ${REVOCATION_SYNC_ENABLED:true}
@@ -57,13 +59,16 @@ spring:
   config:
     activate:
       on-profile: dev
+
 server:
   address: 127.0.0.1
+
 eureka:
   instance:
     hostname: localhost
   client:
     registry-fetch-interval-seconds: 5
+
 management:
   endpoint:
     health:
@@ -74,10 +79,12 @@ spring:
   config:
     activate:
       on-profile: docker
+
 app:
   security:
     revocation:
       identity-base-url: ${IDENTITY_INTERNAL_URL:http://identity-service:8081}
+
 eureka:
   instance:
     prefer-ip-address: true

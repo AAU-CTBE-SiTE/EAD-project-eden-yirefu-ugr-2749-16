@@ -3,6 +3,8 @@ package ethiowork.identityservice.service;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,10 +16,12 @@ import ethiowork.identityservice.entity.UserAccount;
 import ethiowork.identityservice.exception.InvalidCredentialsException;
 import ethiowork.identityservice.repository.UserAccountRepository;
 import ethiowork.identityservice.security.JwtService;
+import ethiowork.identityservice.security.TraceIdFilter;
 
 @Service
 public class AuthService {
 
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final String INVALID_LOGIN_MESSAGE = "Invalid email or password.";
 
     private final UserAccountRepository userAccountRepository;
@@ -39,9 +43,13 @@ public class AuthService {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
 
         UserAccount user = userAccountRepository.findByEmailIgnoreCase(normalizedEmail)
-                .orElseThrow(() -> new InvalidCredentialsException(INVALID_LOGIN_MESSAGE));
+                .orElseThrow(() -> {
+                    log.warn("SECURITY_EVENT event=login_failed traceId={} reason=invalid_credentials", TraceIdFilter.currentTraceId());
+                    return new InvalidCredentialsException(INVALID_LOGIN_MESSAGE);
+                });
 
         if (!user.isActive() || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            log.warn("SECURITY_EVENT event=login_failed traceId={} reason=invalid_credentials", TraceIdFilter.currentTraceId());
             throw new InvalidCredentialsException(INVALID_LOGIN_MESSAGE);
         }
 

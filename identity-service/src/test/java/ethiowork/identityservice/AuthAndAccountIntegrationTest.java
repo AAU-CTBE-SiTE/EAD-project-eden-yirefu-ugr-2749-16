@@ -16,7 +16,14 @@ import javax.crypto.spec.SecretKeySpec;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -46,6 +53,48 @@ class AuthAndAccountIntegrationTest {
 
     private static final Pattern ACCESS_TOKEN_PATTERN = Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern ID_PATTERN = Pattern.compile("\"id\"\\s*:\\s*\"([^\"]+)\"");
+
+    private static HttpServer wmStubServer;
+    private static int wmStubPort;
+
+    @BeforeAll
+    static void startStubServer() throws Exception {
+        wmStubServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        wmStubPort = wmStubServer.getAddress().getPort();
+        wmStubServer.createContext("/internal/managers/", exchange -> {
+            if ("DELETE".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+                return;
+            }
+            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String path = exchange.getRequestURI().getPath();
+            String[] parts = path.split("/");
+            String managerId = parts.length > 3 ? parts[3] : "";
+            Matcher m = Pattern.compile("\"requestId\"\\s*:\\s*\"([^\"]+)\"").matcher(reqBody);
+            String requestId = m.find() ? m.group(1) : java.util.UUID.randomUUID().toString();
+            String resp = "{\"requestId\":\"" + requestId + "\",\"managerId\":\"" + managerId + "\",\"activeProjects\":[]}";
+            byte[] bytes = resp.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        wmStubServer.start();
+    }
+
+    @AfterAll
+    static void stopStubServer() {
+        if (wmStubServer != null) {
+            wmStubServer.stop(0);
+        }
+    }
+
+    @DynamicPropertySource
+    static void registerWmStub(DynamicPropertyRegistry registry) {
+        registry.add("app.work-management.base-url", () -> "http://127.0.0.1:" + wmStubPort);
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -258,9 +307,9 @@ class AuthAndAccountIntegrationTest {
                         .content("""
                                 {
                                   "fullName": "Duplicate Employee",
-                                  "email": "EMPLOYEE@ethiowork.test",
+                                  "email": "MANAGER@ethiowork.test",
                                   "password": "TempPassword123!",
-                                  "role": "EMPLOYEE"
+                                  "role": "MANAGER"
                                 }
                                 """))
                 .andExpect(status().isConflict());
@@ -393,5 +442,47 @@ class AuthAndAccountIntegrationTest {
                         .content("{\"role\":\"EMPLOYEE\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Role change not permitted"));
+    }
+
+    @Test
+    void publicAccountCreationRejectsEmployeeRole() throws Exception {
+        String adminToken = loginAndExtractToken("admin@ethiowork.test", "AdminPass123!");
+
+        mockMvc.perform(post("/api/accounts")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Direct Employee",
+                                  "email": "direct-emp@ethiowork.test",
+                                  "password": "TempPassword123!",
+                                  "role": "EMPLOYEE"
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Operation not permitted"));
+    }
+
+    @Test
+    void publicStatusUpdateRejectsActivatingPendingProfileEmployee() throws Exception {
+        String adminToken = loginAndExtractToken("admin@ethiowork.test", "AdminPass123!");
+        UserAccount pending = userAccountRepository.save(UserAccount.pendingEmployee(
+                "Pending User",
+                "pending-emp@ethiowork.test",
+                passwordEncoder.encode("EmpPass123!"),
+                java.util.UUID.randomUUID()
+        ));
+
+        mockMvc.perform(patch("/api/accounts/" + pending.getId() + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":true}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Operation not permitted"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"pending-emp@ethiowork.test\",\"password\":\"EmpPass123!\"}"))
+                .andExpect(status().isUnauthorized());
     }
 }

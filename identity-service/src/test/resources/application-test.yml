@@ -23,6 +23,11 @@ app:
   internal:
     gateway-service-key: test-only-gateway-internal-service-key-32bytes-min
     work-management-service-key: test-only-work-mgmt-internal-service-key-32bytes-min
+  work-management:
+    base-url: http://127.0.0.1:8082
+    service-key: test-only-identity-to-work-internal-key-32bytes-min
+    request-timeout: 3s
+    reservation-ttl-seconds: 300
   bootstrap:
     admin:
       enabled: false

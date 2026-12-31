@@ -28,6 +28,11 @@ app:
   internal:
     gateway-service-key: ${GATEWAY_INTERNAL_SERVICE_KEY:}
     work-management-service-key: ${WORK_MANAGEMENT_INTERNAL_SERVICE_KEY:}
+  work-management:
+    base-url: ${WORK_MANAGEMENT_INTERNAL_URL:http://localhost:8082}
+    service-key: ${IDENTITY_INTERNAL_SERVICE_KEY:}
+    request-timeout: 3s
+    reservation-ttl-seconds: 300
   bootstrap:
     admin:
       enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
@@ -73,6 +78,9 @@ spring:
   config:
     activate:
       on-profile: docker
+app:
+  work-management:
+    base-url: ${WORK_MANAGEMENT_INTERNAL_URL:http://work-management-service:8082}
 eureka:
   instance:
     prefer-ip-address: true

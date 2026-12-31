@@ -19,6 +19,8 @@ app:
   jwt:
     secret: test-only-signing-key-not-used-in-production-32bytes
     issuer: ethiowork-identity-service-test
+  internal:
+    identity-service-key: test-only-identity-to-work-internal-key-32bytes-min
   security:
     revocation:
       enabled: false

@@ -1,416 +1,65 @@
-# EthioWork AI — Spring Cloud Infrastructure & Identity Service
+# EthioWork AI — Phase 7 Complete (Tasks 7.1–7.8)
 
-**AI-Powered Outsourcing and Workforce Management Platform**
+Microservices platform for **EthioWork AI** (AAU EAD capstone project), implemented on the approved **`requirements-v0.6`** and **`BR-01`–`BR-25`** baseline.
 
-Capstone project for Addis Ababa University — Enterprise Application Development (EAD).
+> **Excluded / Unapproved (intentionally NOT implemented):** `BR-26`–`BR-29`, `FR-PR-10`, `FR-TS-05` (editing/resubmitting rejected timesheets), `FR-RP-04` (weekly summary report), `OI-10` employee-deactivation task/membership cleanup.
 
-This repository contains the initial Spring Cloud microservices infrastructure and the Identity Service, including its dedicated PostgreSQL database.
+## 1. Services & Ports
 
-## 1. Current Project Scope
-
-The current milestone establishes the microservices infrastructure and Identity Service foundation.
-
-| Component | Port | Responsibility |
+| Service | Port | Responsibility |
 |---|---:|---|
-| Config Server | 8888 | Centralized external configuration |
+| Config Server | 8888 | Centralized external configuration (native local default; optional Git profile) |
 | Discovery Server | 8761 | Netflix Eureka service registry |
-| API Gateway | 8080 | Application entry point and service routing |
-| Identity Service | 8081 | Authentication and account management |
-| PostgreSQL | 5432 | Dedicated Identity Service database |
-
-The Identity Service currently supports:
-
-- Three account roles: ADMIN, MANAGER, and EMPLOYEE.
-- Account creation and management by ADMIN users.
-- Stateless JWT authentication.
-- BCrypt password hashing.
-- Account activation and deactivation.
-- Role-based endpoint authorization.
-- Account pagination and filtering.
-- Rejection of authentication attempts from inactive accounts.
-- JWT invalidation when an account's security state or role changes.
-- Protection against removing or demoting the last active administrator.
-- Database migrations managed by Flyway.
-
-**Not included in this milestone:** Work Management, AI/Ollama, and frontend applications. These are planned development stages.
+| API Gateway | 8080 | Single public entry point, routing, CORS, HS256 JWT + issuer validation, revocation fail-closed |
+| Identity Service | 8081 | Auth, BCrypt, JWT issuance, accounts (`BR-18`), recoverable manager-change workflow (`FR-AU-09`–`11`), internal token/employee/manager APIs, audit records (`V5`, `V6`) |
+| Work Management Service | 8082 | Employees (7.2), Clients (7.3), Projects & reservations (7.4), Project Members & MANAGER scoping (7.5), Tasks state machine (7.6), Timesheets & `Africa/Addis_Ababa` clock rules (7.7), Dashboards (7.8), audit records (`V1`–`V7`) |
+| PostgreSQL (Identity) | 5432 | Dedicated database `ethiowork_identity` |
+| PostgreSQL (Work Management) | 5433 | Dedicated database `ethiowork_work` |
 
 ## 2. Technology Stack
 
-| Component | Version / Technology |
-|---|---|
-| Java | 21 |
-| Spring Boot | 4.1.4 |
-| Spring Cloud | 2025.1.6 |
-| Maven Wrapper | 3.3.4 |
-| Locally verified Maven distribution | Apache Maven 3.10.2 |
-| Database | PostgreSQL 16 |
-| Database migration | Flyway |
-| Persistence | Spring Data JPA / Hibernate |
-| Security | Spring Security |
-| Authentication | OAuth2 Resource Server JWT (HS256) |
-| Password hashing | BCrypt |
+- Java 21, Spring Boot `4.1.4`, Spring Cloud `2025.1.6`, Maven Wrapper `3.3.4` (`Apache Maven 3.10.2`)
+- PostgreSQL 16 (two isolated Docker Compose containers), Flyway (`V1`–`V6` in Identity; `V1`–`V7` in Work Management)
+- Spring Security 7, OAuth2 Resource Server (HS256 JWT with issuer validation), BCrypt
+- End-to-end `X-Trace-Id` correlation and append-only `audit_records` written atomically in business transactions
+- Injectable `Clock` (`Africa/Addis_Ababa`) for deterministic overdue & timesheet future-date checks (`NFR-TST-02`)
 
-Spring Boot 4 modular starters used by the Identity Service include:
+## 3. Environment Configuration
 
-- `spring-boot-starter-webmvc`
-- `spring-boot-starter-data-jpa`
-- `spring-boot-starter-validation`
-- `spring-boot-starter-security`
-- `spring-boot-starter-security-oauth2-resource-server`
-- `spring-boot-starter-flyway`
-- `spring-boot-starter-webmvc-test`
+Copy `.env.example` to `.env` (never commit `.env`) and provide **four distinct** cryptographically strong random values (>= 32 bytes each):
 
-## 3. Project Structure
+- `JWT_SECRET`
+- `GATEWAY_INTERNAL_SERVICE_KEY` (`api-gateway` -> `identity-service`: `SERVICE_TOKEN_VERSION_READ`)
+- `WORK_MANAGEMENT_INTERNAL_SERVICE_KEY` (`work-management-service` -> `identity-service`: `SERVICE_TOKEN_VERSION_READ`, `SERVICE_EMPLOYEE_ACCOUNT_MANAGE`, `SERVICE_MANAGER_ACCOUNT_READ`)
+- `IDENTITY_INTERNAL_SERVICE_KEY` (`identity-service` -> `work-management-service`: `SERVICE_MANAGER_CHANGE_MANAGE`)
 
-```text
-EthioWork-AI/
-├── api-gateway/
-│   ├── pom.xml
-│   ├── mvnw
-│   ├── mvnw.cmd
-│   └── src/
-├── config-server/
-│   ├── local-config/
-│   ├── pom.xml
-│   ├── mvnw
-│   ├── mvnw.cmd
-│   └── src/
-├── discovery-server/
-│   ├── pom.xml
-│   ├── mvnw
-│   ├── mvnw.cmd
-│   └── src/
-├── identity-service/
-│   ├── pom.xml
-│   ├── mvnw
-│   ├── mvnw.cmd
-│   └── src/
-│       ├── main/
-│       │   ├── java/ethiowork/identityservice/
-│       │   └── resources/
-│       │       └── db/migration/
-│       └── test/
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── docs/
-├── scripts/
-│   └── load-env.ps1
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
-└── README.md
-```
+> **Credential rotation note:** Deferred until final pre-deployment security hardening. Changing DB passwords in `.env` does **not** automatically change passwords inside existing PostgreSQL volumes; run `ALTER USER ... WITH PASSWORD ...` explicitly inside PostgreSQL when rotating.
 
-Project requirements, business rules, use cases, and development records are maintained in the `docs/` directory of the main GitHub repository.
-
-## 4. Infrastructure Status
-
-### Discovery Server
-
-- Eureka Discovery Server configured.
-- Service registration verified locally.
-- Runs on port `8761`.
-
-### Config Server
-
-- Spring Cloud Config Server configured on port `8888`.
-- Native configuration backend is the verified default for local development.
-- Loads local configuration from `config-server/local-config/`.
-- A separate Git-backed profile is configured for the private GitHub configuration repository.
-- Local Config Server startup and configuration retrieval have been verified.
-
-**Pending:** GitHub organization approval for private configuration repository access. Git-backed configuration retrieval has not yet been verified.
-
-### API Gateway
-
-- Spring Cloud Gateway Server WebMVC.
-- Eureka-based service discovery.
-- Runs on port `8080`.
-- Identity routes are configured for authentication and account management.
-
-### Identity Service
-
-- Runs on port `8081`.
-- Connects to its dedicated PostgreSQL database.
-- Uses Flyway for database schema migrations.
-- Registers with Eureka.
-- Uses stateless JWT authentication with database-backed token-version validation.
-- Invalidates previously issued tokens after account role or security-state changes.
-- Protects the last active administrator from deactivation or demotion.
-
-## 5. Database
-
-The Identity Service uses a dedicated PostgreSQL 16 database:
-
-| Setting | Value |
-|---|---|
-| Database | `ethiowork_identity` |
-| Database user | `ethiowork_identity_user` |
-| Container | `ethiowork-postgres-identity` |
-| Host port | `5432` |
-
-Flyway applies versioned database migrations from:
-
-- `V1`: Creates the users table.
-- `V2`: Adds the `token_version` column for JWT invalidation.
-- `V3`: Creates the administrator-invariant lock table used to serialize last-active-administrator checks.
-
-Migration files are located in:
-
-```text
-identity-service/src/main/resources/db/migration/
-```
-
-Hibernate uses:
-
-```yaml
-spring:
-  jpa:
-    hibernate:
-      ddl-auto: validate
-```
-
-This keeps Flyway responsible for schema changes and Hibernate responsible for validating the mapped schema.
-
-## 6. Environment Configuration
-
-Copy `.env.example` to `.env`:
-
-```powershell
-Copy-Item .\.env.example .\.env
-```
-
-Configure the local values in `.env`.
-
-Important variables:
-
-| Variable | Purpose |
-|---|---|
-| `CONFIG_REPO_URI` | Private configuration repository URL |
-| `CONFIG_REPO_BRANCH` | Configuration repository branch |
-| `GIT_USERNAME` | GitHub username for private configuration access |
-| `GIT_TOKEN` | GitHub access token |
-| `CONFIG_SERVER_URL` | Config Server URL |
-| `EUREKA_URL` | Eureka registration URL |
-| `IDENTITY_DB_NAME` | PostgreSQL database name |
-| `IDENTITY_DB_USER` | PostgreSQL username |
-| `IDENTITY_DB_PASSWORD` | Local PostgreSQL password |
-| `IDENTITY_DB_URL` | JDBC database URL |
-| `JWT_SECRET` | HS256 signing secret, at least 32 characters |
-| `JWT_ISSUER` | JWT issuer |
-| `JWT_EXPIRATION_SECONDS` | JWT expiration in seconds |
-| `ADMIN_BOOTSTRAP_ENABLED` | Enables initial administrator creation |
-| `ADMIN_BOOTSTRAP_FULL_NAME` | Initial administrator name |
-| `ADMIN_BOOTSTRAP_EMAIL` | Initial administrator email |
-| `ADMIN_BOOTSTRAP_PASSWORD` | Initial administrator password |
-
-**Security rules:**
-
-- Never commit `.env`.
-- Never commit access tokens or passwords.
-- Commit `.env.example` with placeholder values only.
-- Do not place secrets in Java source files, configuration files, or Docker images.
-
-The `.env` file is not automatically loaded by PowerShell or Spring Boot. This project provides a reusable environment loader.
-
-From the project root, dot-source the script in every new PowerShell terminal before starting a service that needs environment variables:
+Load environment variables in PowerShell before starting services:
 
 ```powershell
 . .\scripts\load-env.ps1
 ```
-Docker Compose reads the project-root `.env` file automatically.
 
-Do not share environment values or paste secrets into logs or screenshots.
+## 4. API Summary (Through API Gateway `http://localhost:8080`)
 
-## 7. PostgreSQL Setup
-
-Start the database:
-
-```powershell
-docker compose up -d postgres-identity
-```
-
-Check its status:
-
-```powershell
-docker compose ps
-```
-
-The database must be healthy before starting the Identity Service.
-
-## 8. Starting the Applications
-
-Start the applications in this order.
-
-### 1. Discovery Server
-
-```powershell
-Set-Location .\discovery-server
-.\mvnw.cmd spring-boot:run
-```
-
-### 2. Config Server
-
-```powershell
-Set-Location .\config-server
-.\mvnw.cmd spring-boot:run
-```
-
-### 3. Identity Service
-
-Load the environment variables from the project root first, then:
-
-```powershell
-Set-Location .\identity-service
-.\mvnw.cmd spring-boot:run
-```
-
-### 4. API Gateway
-
-```powershell
-Set-Location .\api-gateway
-.\mvnw.cmd spring-boot:run
-```
-
-Each application should be started in its own terminal window.
-
-## 9. Authentication API
-
-The following endpoints are currently implemented.
-
-| Method | Endpoint | Access |
+| Area | Endpoints | Access |
 |---|---|---|
-| POST | `/api/auth/login` | Public |
-| GET | `/api/auth/me` | Authenticated |
-| POST | `/api/accounts` | ADMIN |
-| GET | `/api/accounts` | ADMIN |
-| PATCH | `/api/accounts/{id}/status` | ADMIN |
+| Auth | `POST /api/auth/login`, `GET /api/auth/me` | Public login; Authenticated `/me` |
+| Accounts | `POST/GET/GET {id}/PATCH {id}/status/PATCH {id}/role /api/accounts` | `ADMIN` (`BR-18` + `FR-AU-09`–`11` active-project check) |
+| Employees (7.2, 7.5) | `GET /api/employees/me`, `GET /api/employees[/{id}]`, `POST/PATCH/retry /api/employees` | `EMPLOYEE` (`/me`), `ADMIN` all, `MANAGER` scoped read of managed project members |
+| Clients (7.3) | `POST/PATCH /api/clients`, `GET /api/clients[/{id}]` | `ADMIN` write/all, `MANAGER` scoped read, `EMPLOYEE` `403` |
+| Projects (7.4) | `POST/GET /api/projects`, `GET/PATCH dates/PATCH manager/PATCH complete/PATCH reopen/GET dashboard` | `ADMIN`, assigned `MANAGER`, joined `EMPLOYEE` (`clientName`-only `FR-CL-05`) |
+| Members (7.5) | `POST/GET/DELETE /api/projects/{projectId}/members[/{employeeId}]` | `ADMIN` or assigned `MANAGER`; member `EMPLOYEE` read |
+| Tasks (7.6) | `POST /api/tasks`, `GET /api/tasks[/me][/{id}]`, `PATCH {id}/status`, `POST {id}/approve`, `POST {id}/return` | `BR-02`: assigned `MANAGER` create/review (`ADMIN` `403`), assigned `EMPLOYEE` `TODO->IN_PROGRESS->IN_REVIEW` |
+| Timesheets (7.7) | `POST /api/timesheets`, `GET /api/timesheets[/me][/{id}]`, `POST {id}/approve`, `POST {id}/reject` | `EMPLOYEE` submit, `ADMIN` or current project `MANAGER` review (`BR-23`, no self-approval) |
+| Dashboards (7.8) | `GET /api/dashboards/admin`, `/manager`, `/employee` | Role-exclusive (`FR-RP-01`–`03`) |
+| Internal | `/internal/**` | Blocked at public Gateway (`403`); direct service-to-service with dedicated `X-Service-Key` |
 
-The API Gateway is the intended entry point.
+## 5. Comprehensive Verification
 
-### Login
+See **`docs/PHASE-7-VERIFICATION-CHECKLIST.md`** for the complete Windows PowerShell verification sequence (Phase 1 through Phase 7.8), Maven wrapper note, `GatewaySecurityTest.java` preservation note, and acceptance criteria matrix.
 
-```powershell
-$login = Invoke-RestMethod -Method Post `
-    -Uri "http://localhost:8080/api/auth/login" `
-    -ContentType "application/json" `
-    -Body '{"email":"YOUR_ADMIN_EMAIL","password":"YOUR_ADMIN_PASSWORD"}'
+## 6. CI (`NFR-DEL-04`)
 
-$token = $login.accessToken
-```
-
-### Get Current Account
-
-```powershell
-Invoke-RestMethod `
-    -Uri "http://localhost:8080/api/auth/me" `
-    -Headers @{ Authorization = "Bearer $token" }
-```
-
-### Create an Employee Account
-
-ADMIN authorization is required.
-
-```powershell
-Invoke-RestMethod -Method Post `
-    -Uri "http://localhost:8080/api/accounts" `
-    -Headers @{ Authorization = "Bearer $token" } `
-    -ContentType "application/json" `
-    -Body '{"fullName":"Employee Name","email":"employee@example.com","password":"CHANGE_THIS_PASSWORD","role":"EMPLOYEE"}'
-```
-
-### List and Filter Accounts
-
-```powershell
-Invoke-RestMethod `
-    -Uri "http://localhost:8080/api/accounts?role=EMPLOYEE&active=true&page=0&size=20" `
-    -Headers @{ Authorization = "Bearer $token" } |
-    ConvertTo-Json -Depth 5
-```
-
-## 10. Testing and Verification
-
-The Identity Service has been locally compiled, tested, and started against PostgreSQL.
-
-| Verification | Result |
-|---|---|
-| Identity Service compilation | Passed |
-| Identity Service unit tests | Passed |
-| Identity Service integration tests | Passed |
-| Total Identity Service tests | 18 passed |
-| H2 test database migration | Passed |
-| PostgreSQL connection | Verified |
-| PostgreSQL Flyway migration | Verified |
-| Identity Service startup | Verified |
-| Eureka registration | Verified |
-| Config Server private Git repository access | Pending approval |
-
-The three infrastructure applications have also previously passed their individual Maven build and startup checks.
-
-Run the verification command for each application from the project root:
-
-```powershell
-foreach ($svc in "config-server", "discovery-server", "api-gateway", "identity-service") {
-    Push-Location $svc
-    try {
-        .\mvnw.cmd clean verify
-        if ($LASTEXITCODE -ne 0) {
-            throw "Build failed: $svc"
-        }
-    }
-    finally {
-        Pop-Location
-    }
-}
-```
-
-A successful build of all four applications is required before treating the complete repository build as verified.
-
-## 11. Separate Configuration Repository
-
-Centralized configuration is maintained in a separate GitHub repository:
-
-`EAD-project-eden-yirefu-ugr-2749-16-config`
-
-It contains externalized configuration files, for example:
-
-```text
-application.yml
-api-gateway.yml
-api-gateway-docker.yml
-```
-
-The configuration repository is separate from the main application repository. Application source code belongs in the main repository, not the configuration repository.
-
-## 12. Development Roadmap
-
-- [x] Initial project foundation and requirements
-- [x] Spring Cloud infrastructure
-- [x] Identity Service foundation
-- [x] JWT authentication
-- [x] Role-based account authorization
-- [x] PostgreSQL integration and Flyway migrations
-- [ ] Client Management Service
-- [ ] Project Management Service
-- [ ] Task Management Service
-- [ ] Timesheet Management Service
-- [ ] Spring AI service and authorized AI tools
-- [ ] React frontend
-- [ ] Distributed tracing and observability
-- [ ] Complete Docker deployment
-- [ ] GitHub Actions CI/CD pipeline
-- [ ] Final integration and demonstration
-
-## 13. Repository Structure and Development Practices
-
-The main repository contains the application source code, tests, infrastructure, and project documentation.
-
-The separate configuration repository contains externalized service configuration.
-
-Development follows incremental implementation and verification. Each service should be tested independently and then integrated with the other services.
-
-**Project:** EthioWork AI
-**Institution:** Addis Ababa University
-**Course:** Enterprise Application Development
-**Status:** Active development
+`.github/workflows/ci.yml` runs on `push` and `pull_request` targeting `main`, executing `./mvnw --batch-mode --no-transfer-progress clean verify` across all five services on `ubuntu-latest` with Java 21.

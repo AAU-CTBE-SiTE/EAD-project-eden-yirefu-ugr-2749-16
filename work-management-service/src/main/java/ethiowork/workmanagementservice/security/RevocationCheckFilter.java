@@ -25,7 +25,6 @@ public class RevocationCheckFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
-
         if (path == null || path.isBlank()) {
             path = request.getRequestURI();
         }
@@ -42,7 +41,6 @@ public class RevocationCheckFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-
         if (!tokenVersionCache.isFresh()) {
             writeProblem(
                     response,
@@ -53,32 +51,21 @@ public class RevocationCheckFilter extends OncePerRequestFilter {
             return;
         }
 
-        Authentication authentication =
-                SecurityContextHolder.getContext().getAuthentication();
-
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication instanceof JwtAuthenticationToken jwtAuth) {
-            TokenVersionCache.ValidationResult result =
-                    tokenVersionCache.validate(jwtAuth.getToken());
-
+            TokenVersionCache.ValidationResult result = tokenVersionCache.validate(jwtAuth.getToken());
             if (result != TokenVersionCache.ValidationResult.VALID) {
-                HttpStatus status =
-                        result == TokenVersionCache.ValidationResult.STALE_OR_UNINITIALIZED
-                                ? HttpStatus.SERVICE_UNAVAILABLE
-                                : HttpStatus.UNAUTHORIZED;
-
-                String title = status == HttpStatus.SERVICE_UNAVAILABLE
-                        ? "Service Unavailable"
-                        : "Unauthorized";
-
+                HttpStatus status = result == TokenVersionCache.ValidationResult.STALE_OR_UNINITIALIZED
+                        ? HttpStatus.SERVICE_UNAVAILABLE
+                        : HttpStatus.UNAUTHORIZED;
+                String title = status == HttpStatus.SERVICE_UNAVAILABLE ? "Service Unavailable" : "Unauthorized";
                 String detail = switch (result) {
-                    case STALE_OR_UNINITIALIZED ->
-                            "Authentication state is temporarily unavailable.";
+                    case STALE_OR_UNINITIALIZED -> "Authentication state is temporarily unavailable.";
                     case ACCOUNT_DEACTIVATED -> "Account is deactivated.";
                     case TOKEN_REVOKED -> "Token has been revoked.";
                     case ROLE_CHANGED -> "Account role has changed.";
                     default -> "Authentication token is no longer valid.";
                 };
-
                 SecurityContextHolder.clearContext();
                 writeProblem(response, status, title, detail);
                 return;
@@ -94,14 +81,10 @@ public class RevocationCheckFilter extends OncePerRequestFilter {
             String title,
             String detail
     ) throws IOException {
-
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-
         response.getWriter().write(
-                "{\"title\":\"" + title
-                        + "\",\"status\":" + status.value()
-                        + ",\"detail\":\"" + detail + "\"}"
+                "{\"title\":\"" + title + "\",\"status\":" + status.value() + ",\"detail\":\"" + detail + "\"}"
         );
     }
 }
