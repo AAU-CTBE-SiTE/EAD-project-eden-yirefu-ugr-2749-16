@@ -1,0 +1,5 @@
+ethiowork:
+  local-config:
+    source: local-native
+    environment: development
+    test-message: "Local Config Server delivery is working"

@@ -20,6 +20,9 @@ app:
     secret: test-only-signing-key-not-used-in-production-32bytes
     issuer: ethiowork-identity-service-test
     expiration-seconds: 1800
+  internal:
+    gateway-service-key: test-only-gateway-internal-service-key-32bytes-min
+    work-management-service-key: test-only-work-mgmt-internal-service-key-32bytes-min
   bootstrap:
     admin:
       enabled: false

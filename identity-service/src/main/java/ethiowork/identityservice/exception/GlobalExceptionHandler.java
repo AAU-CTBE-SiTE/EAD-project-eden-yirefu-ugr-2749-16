@@ -1,8 +1,13 @@
 package ethiowork.identityservice.exception;
 
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -15,6 +20,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final String EMAIL_UNIQUE_CONSTRAINT = "uk_users_email";
+    private static final Pattern UNIQUE_EMAIL_CONSTRAINT_MESSAGE = Pattern.compile(
+            "(?i)(?:unique constraint|constraint|index)\\s+[\"']?(?:[a-z0-9_]+\\.)?uk_users_email(?:_index_[a-z0-9_]+)?[\"']?(?![a-z0-9_])"
+    );
 
     @ExceptionHandler(InvalidCredentialsException.class)
     public ProblemDetail handleInvalidCredentials(
@@ -44,6 +54,28 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrityViolation(
+            DataIntegrityViolationException ex
+    ) {
+        if (isDuplicateEmailConstraintViolation(ex)) {
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                    HttpStatus.CONFLICT,
+                    "An account with this email already exists."
+            );
+            problem.setTitle("Email already exists");
+            return problem;
+        }
+
+        // Do not disguise unrelated integrity or database errors as duplicate-email conflicts.
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "An unexpected error occurred."
+        );
+        problem.setTitle("Internal server error");
+        return problem;
+    }
+
     @ExceptionHandler(AccountNotFoundException.class)
     public ProblemDetail handleNotFound(
             AccountNotFoundException ex
@@ -68,6 +100,20 @@ public class GlobalExceptionHandler {
         );
 
         problem.setTitle("Last active administrator");
+
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidRoleTransitionException.class)
+    public ProblemDetail handleInvalidRoleTransition(
+            InvalidRoleTransitionException ex
+    ) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                ex.getMessage()
+        );
+
+        problem.setTitle("Role change not permitted");
 
         return problem;
     }
@@ -151,5 +197,48 @@ public class GlobalExceptionHandler {
         problem.setTitle("Internal server error");
 
         return problem;
+    }
+
+    private static boolean isDuplicateEmailConstraintViolation(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            if (current instanceof ConstraintViolationException cve) {
+                String constraintName = normalizeConstraintName(cve.getConstraintName());
+                if (EMAIL_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraintName)) {
+                    return true;
+                }
+                SQLException sqlException = cve.getSQLException();
+                if (isUniqueEmailSqlException(sqlException)) {
+                    return true;
+                }
+            } else if (current instanceof SQLException sqlException) {
+                if (isUniqueEmailSqlException(sqlException)) {
+                    return true;
+                }
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private static boolean isUniqueEmailSqlException(SQLException sqlException) {
+        if (sqlException == null) {
+            return false;
+        }
+        String sqlState = sqlException.getSQLState();
+        String message = sqlException.getMessage();
+        return "23505".equals(sqlState)
+                && message != null
+                && UNIQUE_EMAIL_CONSTRAINT_MESSAGE.matcher(message).find();
+    }
+
+    private static String normalizeConstraintName(String rawName) {
+        if (rawName == null) {
+            return null;
+        }
+        String trimmed = rawName.trim().replace("\"", "").replace("'", "");
+        int lastDot = trimmed.lastIndexOf('.');
+        String unqualified = lastDot >= 0 ? trimmed.substring(lastDot + 1) : trimmed;
+        return unqualified.toLowerCase(Locale.ROOT);
     }
 }

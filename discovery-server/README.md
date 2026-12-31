@@ -4,21 +4,21 @@
 
 ```text
 discovery-server/
- ├── pom.xml
- ├── README.md
- └── src/
-     ├── main/
-     │   ├── java/
-     │   │   └── ethiowork/
-     │   │       └── discoveryserver/
-     │   │           └── DiscoveryServerApplication.java
-     │   └── resources/
-     │       └── application.yml
-     └── test/
-         └── java/
-             └── ethiowork/
-                 └── discoveryserver/
-                     └── DiscoveryServerApplicationTest.java
+ â”œâ”€â”€ pom.xml
+ â”œâ”€â”€ README.md
+ â””â”€â”€ src/
+     â”œâ”€â”€ main/
+     â”‚   â”œâ”€â”€ java/
+     â”‚   â”‚   â””â”€â”€ ethiowork/
+     â”‚   â”‚       â””â”€â”€ discoveryserver/
+     â”‚   â”‚           â””â”€â”€ DiscoveryServerApplication.java
+     â”‚   â””â”€â”€ resources/
+     â”‚       â””â”€â”€ application.yml
+     â””â”€â”€ test/
+         â””â”€â”€ java/
+             â””â”€â”€ ethiowork/
+                 â””â”€â”€ discoveryserver/
+                     â””â”€â”€ DiscoveryServerApplicationTest.java
 ```
 
 ## 1. Problem it solves
@@ -51,4 +51,4 @@ Health URL: `http://localhost:8761/actuator/health`
 New services cannot register and callers cannot discover *new* service addresses. Already-fetched registry caches allow short-lived calls until they expire.
 
 ## 6. At your defense
-Explain why `register-with-eureka` and `fetch-registry` are both `false`, why `enable-self-preservation` is turned off only in `dev`, and note that Eureka showing a service as `UP` proves registration—not that the service's own dependencies (like Config Server's GitHub repo) are healthy.
+Explain why `register-with-eureka` and `fetch-registry` are both `false`, why `enable-self-preservation` is turned off only in `dev`, and note that Eureka showing a service as `UP` proves registrationâ€”not that the service's own dependencies (like Config Server's GitHub repo) are healthy.

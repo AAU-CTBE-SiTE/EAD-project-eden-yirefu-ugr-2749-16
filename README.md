@@ -8,7 +8,7 @@ This repository contains the initial Spring Cloud microservices infrastructure a
 
 ## 1. Current Project Scope
 
-The current milestone establishes the infrastructure and authentication foundation.
+The current milestone establishes the microservices infrastructure and Identity Service foundation.
 
 | Component | Port | Responsibility |
 |---|---:|---|
@@ -20,7 +20,7 @@ The current milestone establishes the infrastructure and authentication foundati
 
 The Identity Service currently supports:
 
-- ADMIN and EMPLOYEE account roles.
+- Three account roles: ADMIN, MANAGER, and EMPLOYEE.
 - Account creation and management by ADMIN users.
 - Stateless JWT authentication.
 - BCrypt password hashing.
@@ -28,7 +28,8 @@ The Identity Service currently supports:
 - Role-based endpoint authorization.
 - Account pagination and filtering.
 - Rejection of authentication attempts from inactive accounts.
-- Rejection of previously issued tokens after account deactivation.
+- JWT invalidation when an account's security state or role changes.
+- Protection against removing or demoting the last active administrator.
 - Database migrations managed by Flyway.
 
 **Not included in this milestone:** Work Management, AI/Ollama, and frontend applications. These are planned development stages.
@@ -69,6 +70,7 @@ EthioWork-AI/
 │   ├── mvnw.cmd
 │   └── src/
 ├── config-server/
+│   ├── local-config/
 │   ├── pom.xml
 │   ├── mvnw
 │   ├── mvnw.cmd
@@ -88,6 +90,12 @@ EthioWork-AI/
 │       │   └── resources/
 │       │       └── db/migration/
 │       └── test/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── docs/
+├── scripts/
+│   └── load-env.ps1
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -106,14 +114,13 @@ Project requirements, business rules, use cases, and development records are mai
 
 ### Config Server
 
-- Spring Cloud Config Server configured.
-- Uses a separate private GitHub configuration repository.
-- Runs on port `8888`.
-- Application startup has been verified.
+- Spring Cloud Config Server configured on port `8888`.
+- Native configuration backend is the verified default for local development.
+- Loads local configuration from `config-server/local-config/`.
+- A separate Git-backed profile is configured for the private GitHub configuration repository.
+- Local Config Server startup and configuration retrieval have been verified.
 
-**Known pending issue:** GitHub organization approval for the configuration repository access token is pending. The Config Server cannot currently retrieve its private Git repository configuration successfully.
-
-This limitation is documented rather than hidden. Config Server imports remain optional so services can continue local development while access is pending.
+**Pending:** GitHub organization approval for private configuration repository access. Git-backed configuration retrieval has not yet been verified.
 
 ### API Gateway
 
@@ -128,7 +135,9 @@ This limitation is documented rather than hidden. Config Server imports remain o
 - Connects to its dedicated PostgreSQL database.
 - Uses Flyway for database schema migrations.
 - Registers with Eureka.
-- Uses stateless JWT authentication.
+- Uses stateless JWT authentication with database-backed token-version validation.
+- Invalidates previously issued tokens after account role or security-state changes.
+- Protects the last active administrator from deactivation or demotion.
 
 ## 5. Database
 
@@ -141,7 +150,13 @@ The Identity Service uses a dedicated PostgreSQL 16 database:
 | Container | `ethiowork-postgres-identity` |
 | Host port | `5432` |
 
-Flyway applies database migrations from:
+Flyway applies versioned database migrations from:
+
+- `V1`: Creates the users table.
+- `V2`: Adds the `token_version` column for JWT invalidation.
+- `V3`: Creates the administrator-invariant lock table used to serialize last-active-administrator checks.
+
+Migration files are located in:
 
 ```text
 identity-service/src/main/resources/db/migration/
@@ -197,21 +212,16 @@ Important variables:
 - Commit `.env.example` with placeholder values only.
 - Do not place secrets in Java source files, configuration files, or Docker images.
 
-The `.env` file is not automatically loaded by PowerShell or Spring Boot. Load its variables into the current PowerShell process before starting the applications:
+The `.env` file is not automatically loaded by PowerShell or Spring Boot. This project provides a reusable environment loader.
+
+From the project root, dot-source the script in every new PowerShell terminal before starting a service that needs environment variables:
 
 ```powershell
-Get-Content .env | ForEach-Object {
-    if ($_ -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
-        [Environment]::SetEnvironmentVariable(
-            $matches[1],
-            $matches[2],
-            'Process'
-        )
-    }
-}
+. .\scripts\load-env.ps1
 ```
+Docker Compose reads the project-root `.env` file automatically.
 
-Do not share the resulting environment values or paste secrets into logs or screenshots.
+Do not share environment values or paste secrets into logs or screenshots.
 
 ## 7. PostgreSQL Setup
 

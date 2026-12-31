@@ -15,7 +15,13 @@ import org.springframework.boot.test.context.SpringBootTest;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "spring.cloud.config.enabled=false",
-                "eureka.client.enabled=false"
+                "eureka.client.enabled=false",
+                "app.jwt.secret=test-only-signing-key-not-used-in-production-32bytes",
+                "app.jwt.issuer=ethiowork-identity-service-test",
+                "app.security.revocation.enabled=false",
+                "app.security.revocation.identity-base-url=http://127.0.0.1:8081",
+                "app.security.revocation.service-id=api-gateway",
+                "app.security.revocation.service-key=test-only-gateway-internal-service-key-32bytes-min"
         }
 )
 class ApiGatewayTest {
@@ -26,7 +32,7 @@ class ApiGatewayTest {
     @Test
     void respondsOverHttp() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://127.0.0.1:" + port + "/actuator/health"))
+                        URI.create("http://127.0.0.1:" + port + "/actuator/health/liveness"))
                 .header("Accept", "application/json")
                 .build();
 
