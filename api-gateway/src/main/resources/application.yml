@@ -12,7 +12,7 @@ spring:
     clients:
       # Time limits for calls from the Gateway to downstream services
       connect-timeout: 2s
-      read-timeout: 10s
+      read-timeout: 120s
   cloud:
     gateway:
       server:
@@ -28,6 +28,10 @@ spring:
               uri: lb://work-management-service
               predicates:
                 - Path=/api/work-management/**,/api/employees/**,/api/clients/**,/api/projects/**,/api/tasks/**,/api/timesheets/**,/api/dashboards/**,/api/reports/**
+            - id: ai-service
+              uri: lb://ai-service
+              predicates:
+                - Path=/api/ai/**
 
 app:
   jwt:

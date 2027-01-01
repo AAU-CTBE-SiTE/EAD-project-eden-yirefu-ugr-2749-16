@@ -1,0 +1,6 @@
+ethiowork:
+  local-config:
+    source: local-native
+    service: ai-service
+    environment: development
+    test-message: "AI Service local configuration delivery is working"
